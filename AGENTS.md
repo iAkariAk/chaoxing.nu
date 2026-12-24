@@ -1,0 +1,32 @@
+# cx 维护指南
+
+## API 约定
+
+- 远程查询统一采用流优先（stream first）设计。单次请求、单条记录和原始正文也要延迟到下游消费时获取。让调用方决定何时消费，避免对特定界面或消费者做特殊处理。
+- 公开查询优先复用 `cx/internal/privacy.nu` 的 `stream`。支持 `--collect`，单条查询收集后返回记录或标量，列表查询返回完整结果。内部调用保留关联所需的字段，在公开输出前统一脱敏。
+- 分页优先复用 `cx/internal/net.nu` 的 `pages` 或 `paginate`。按服务端提供的页码、游标或下一页链接推进，保留顺序、循环检测和错误传播。不要在输出第一条之前把整条上游管道赋给变量。确实需要聚合时，仅收集计算所需范围，并在帮助中说明。
+- 将请求、离线解析和格式渲染分开。`cx api` 负责获取响应，`cx parse` 只处理输入，业务命令复用解析逻辑并补充上下文。`--raw` 和 `--full` 保留源数据，格式渲染在脱敏之后进行。
+- 公开命令声明管道输入和返回类型，覆盖单条、多行和不同输出模式。签名只承诺稳定字段。Nu 的 `oneof<T, nothing>` 允许空值，但仍要求键存在。
+- 用中文写帮助。首行简述用途，参数说明写在签名旁，补充可解析的 `@example`。枚举参数使用 `string@[...]` 并在执行时校验。
+
+## 数据与会话
+
+- 会话由 `cx/internal/session.nu` 统一解析。显式 `--session` 优先，仅在值为 `null` 时回退到 `$env.CX_SESSION`。`cx load` 只改变当前环境。请求和重定向使用网络层的 HTTPS 主机校验，避免将 Cookie 转发给第三方。
+- 解析结果省略无依据的字段，不拿其他标识或类型填充名称。保留零值、`false` 和有意义的空列表。区分页面原值、补充接口结果和推算值。按明确的业务标识关联记录，避免仅按标题匹配。
+- 课程与班级联合匹配。学期以明确字段为准，主页的 `chapterId=0` 表示未指定章节。父章节来源用 `parent_source` 表明，证据不足时省略。
+- 卡片按索引读取，保留有标识的空白卡片。只有明确的越界模板才能结束自动遍历。不要用 `studentstudyAjax` 统计卡片，也不要因首卡空白提前结束。普通附件的 `_jobid` 不足以证明它是任务点。任务统计和卡片状态不一致时保留来源与冲突标志。
+- 解析 HTML 不执行脚本、不主动加载媒体。未识别的模板、导航外壳和权限错误不能当成成功的空列表。不要推造下载地址、成绩或不可见字段。
+
+## 验证
+
+从项目根目录运行。使用已注册兼容 `nu_plugin_query` 的 Nu 环境，确认 `query web` 可用。
+
+- `pwsh -File tests/run.ps1` 在临时副本中替换网络请求，运行隔离用例和流类型检查。需要 PowerShell 7.3+。新增查询时覆盖 `describe --no-collect`、单条及收集结果、提前停止、后续页错误和脱敏。为解析器添加不含真实用户数据的样本。
+- `nu tests/readonly.nu` 使用本地 `session.json` 做线上只读抽查。`--whole-course` 额外遍历课程卡片。仅在需要且已有授权时运行。查看各项汇总，进程成功退出不代表每个接口都成功。
+- 只读按实际行为判断。可使用不修改数据的 POST 查询。避免提交、开始作答、发送已读回执、触发学习进度或运行其他写入操作。
+- 不要输出会话、Cookie、令牌、真实姓名、学校、标识、链接、页面源码或个人内容。线上验证只输出计数、布尔值和预定义错误类别。避免开启 `--debug`，不要把原始异常或响应打印到终端。
+- 版本、样本覆盖范围和线上验证限制记录在 [测试报告](tests/REPORT.md)。README 面向使用者，说明当前行为和可复用的管道用法，不记录迁移过程、临时排查结论或固定的命令数量。
+
+## 参考实现
+
+课程和卡片参考 [FxxkStar](https://github.com/chettoy/FxxkStar) 和 [Chaoxing-PDF-Dumper](https://github.com/Fiatnorm/Chaoxing-PDF-Dumper)。资料目录参考 [chaoxing_mooc_downloader](https://github.com/Cfeat/chaoxing_mooc_downloader)、[chaoxing-downloader](https://github.com/Wxc-creator/chaoxing-downloader) 和 [ChaoXingDownloader](https://github.com/VirtualTowel/ChaoXingDownloader)。教务入口和资源整理参考 [chaoxing-course-helper](https://github.com/SamBUFF/chaoxing-course-helper) 与 [xuexitong-course-downloader](https://github.com/Trahex/xuexitong-course-downloader)。
