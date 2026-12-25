@@ -1,4 +1,5 @@
 use session.nu
+use errors.nu
 
 export const portal = 'https://mooc2-ans.chaoxing.com'
 export const study = 'https://mooc1.chaoxing.com'
@@ -16,10 +17,10 @@ export def retry-policy [no_retry: bool = false] {
     let retries = try {
         $raw_retries | into int
     } catch {
-        error make {msg: 'CX_CONFIG_ERROR CX_RETRY 需为 0 到 5 的整数'}
+        errors raise 'CX_CONFIG_ERROR CX_RETRY 必须是 0 到 5 之间的整数'
     }
     if $retries < 0 or $retries > $max_retries {
-        error make {msg: 'CX_CONFIG_ERROR CX_RETRY 需为 0 到 5 的整数'}
+        errors raise 'CX_CONFIG_ERROR CX_RETRY 必须是 0 到 5 之间的整数'
     }
     let raw_delay = $env.CX_RETRY_DELAY? | default $default_retry_delay
     let delay = try {
@@ -28,9 +29,9 @@ export def retry-policy [no_retry: bool = false] {
         } else {
             $raw_delay | into duration
         }
-    } catch { error make {msg: 'CX_CONFIG_ERROR CX_RETRY_DELAY 需为 0sec 到 5sec 的时长'} }
+    } catch { errors raise 'CX_CONFIG_ERROR CX_RETRY_DELAY 必须是 0sec 到 5sec 之间的时长' }
     if $delay < 0sec or $delay > $retry_max_delay {
-        error make {msg: 'CX_CONFIG_ERROR CX_RETRY_DELAY 需为 0sec 到 5sec 的时长'}
+        errors raise 'CX_CONFIG_ERROR CX_RETRY_DELAY 必须是 0sec 到 5sec 之间的时长'
     }
     {
         retries: (if $no_retry { 0 } else { $retries })
@@ -44,13 +45,24 @@ export def parse-page [mode: string, html: string] {
     try {
         $html | html decode $mode
     } catch {|e|
-        error make {msg: $"CX_PARSE_ERROR ($mode) ($e.msg)"}
+        errors raise $"CX_PARSE_ERROR ($mode) ($e.msg)"
     }
 }
 
-export def options [value, timeout, debug] {
+export def options [
+    value
+    timeout
+    debug
+    --timeout-span: record<start: int, end: int>
+] {
     let s = auth $value
-    $s | merge {timeout: ($timeout | default $s.timeout? | default $default_timeout) debug: ($debug or ($s.debug? | default false))}
+    let resolved = $timeout | default $s.timeout? | default $default_timeout
+    if $resolved <= 0sec {
+        errors raise '超时时间必须大于 0sec' --labels [
+            (errors label '请设置大于 0sec 的超时时间' $timeout_span)
+        ]
+    }
+    $s | merge {timeout: $resolved debug: ($debug or ($s.debug? | default false))}
 }
 
 # 用与个人资料命令相同的只读接口补全会话中缺失的姓名和学校。
@@ -110,7 +122,7 @@ export def auth [value] {
     let cookie = if ($s.cookies? | describe) =~ '^record' {
         $s.cookies | transpose k v | each {|p| $"($p.k)=($p.v)" } | str join '; '
     } else { $s.cookie? }
-    if ($cookie | is-empty) { error make {msg: 'CX_AUTH_REQUIRED 会话需要 cookie 字符串或 cookies 记录'} }
+    if ($cookie | is-empty) { errors raise 'CX_AUTH_REQUIRED 会话需要 cookie 字符串或 cookies 记录' }
     $s | upsert cookie $cookie
 }
 
@@ -257,11 +269,11 @@ export def send-once [
             continue
         }
         if $status == null {
-            error make {msg: $"CX_HTTP_ERROR ($method) 连接失败"}
+            errors raise $"CX_HTTP_ERROR ($method) 连接失败"
         }
         return $r
     }
-    error make {msg: $"CX_HTTP_ERROR ($method) 连接失败"}
+    errors raise $"CX_HTTP_ERROR ($method) 连接失败"
 }
 
 export def fetch [
@@ -274,6 +286,7 @@ export def fetch [
     --headers: record
     --inspect
     --no-retry
+    --url-span: record<start: int, end: int>
 ] {
     mut target = $url
     mut post = $form != null
@@ -282,11 +295,14 @@ export def fetch [
     mut history = []
     for i in 0..6 {
         if not (trusted $s $target) {
-            error make {
-                msg: 'CX_UNSUPPORTED 需要 HTTPS 学习通地址，学校域名请加入 session.hosts'
-            }
+            let span = if $i == 0 { $url_span }
+            errors raise 'CX_UNSUPPORTED 需要 HTTPS 学习通地址，学校域名请加入 session.hosts' --labels [
+                (
+                    errors label '请使用 https:// 开头的学习通域名，或将该域名加入 session.hosts' $span
+                )
+            ] --hint '例如：在会话中设置 hosts: ["school.edu.cn"]'
         }
-        if not $inspect and $target =~ '(?i)://passport\d*\.chaoxing\.com/.*login' { error make {msg: 'CX_AUTH_EXPIRED 需要重新登录'} }
+        if not $inspect and $target =~ '(?i)://passport\d*\.chaoxing\.com/.*login' { errors raise 'CX_AUTH_EXPIRED 需要重新登录' }
         let base = headers $current $target $ref
         let extra = if $i == 0 {
             $headers | default {}
@@ -327,10 +343,10 @@ export def fetch [
                     429 => 'CX_RATE_LIMITED'
                     _ => 'CX_HTTP_ERROR'
                 }
-                error make {msg: $"($code) HTTP ($r.status)"}
+                errors raise $"($code) HTTP ($r.status)"
             }
             if ($body | describe) == 'string' and $body =~ '(?is)<title[^>]*>\s*(用户登录|登录|超星学习通登录)|<input[^>]+id="(phone|password)"[^>]*type="password"' {
-                error make {msg: 'CX_AUTH_EXPIRED 返回了登录页'}
+                errors raise 'CX_AUTH_EXPIRED 返回了登录页'
             }
         }
         return {
@@ -343,7 +359,7 @@ export def fetch [
             set_cookies: $updates
         }
     }
-    error make {msg: 'CX_HTTP_ERROR 重定向次数过多'}
+    errors raise 'CX_HTTP_ERROR 重定向次数过多'
 }
 
 export def output [page, full] {
@@ -362,16 +378,16 @@ export def pages [
     --cursor
 ] {
     let start = if $cursor { 1 } else { $opts.page }
-    if $opts.page < 1 or $opts.page > 500 { error make {msg: '页码需为 1 到 500'} }
+    errors check-page $opts.page $opts.page_span?
     let step = {|state|
         let i = $state.page
-        if $i > 500 { error make {msg: 'CX_PARSE_ERROR 超过 500 页'} }
+        if $i > 500 { errors raise 'CX_PARSE_ERROR 超过 500 页' }
         let item = do $request $i $state.token
         let output = if $i >= $opts.page { {out: $item.rows} } else { {} }
         if ($i >= $opts.page and not $opts.all) or $item.next? == null {
             $output
         } else {
-            if $item.next in $state.seen { error make {msg: 'CX_PARSE_ERROR 重复的分页游标'} }
+            if $item.next in $state.seen { errors raise 'CX_PARSE_ERROR 重复的分页游标' }
             $output | insert next {page: ($i + 1) token: $item.next seen: ($state.seen | append [$item.next])}
         }
     }
@@ -394,9 +410,18 @@ export def pages [
 }
 
 # 候选入口只在首个有效响应前回退，开始输出后不重放已消费的页面。
-export def paginate [s, urls, ref, page, all, xhr, handler] {
+export def paginate [
+    s
+    urls
+    ref
+    page
+    all
+    xhr
+    handler
+    --page-span: record<start: int, end: int>
+] {
     let links = if ($urls | describe) == 'string' { [$urls] } else { $urls }
-    pages {page: $page, all: $all} null --cursor {|i link|
+    pages {page: $page, all: $all, page_span: $page_span} null --cursor {|i link|
         let result = attempt (if $link == null { $links } else { [$link] }) {|url|
             let res = fetch $s $url $ref --xhr=$xhr
             let rows = if $i >= $page { do $handler $res } else { [] }
@@ -411,12 +436,12 @@ export def paginate [s, urls, ref, page, all, xhr, handler] {
             if ($url | describe) == 'string' and $url =~ '^(https://|/|\?)' { $url }
         } else { parse-page next $res.html }
         if ($next | is-empty) {
-            if $i < $page { error make {msg: 'CX_NOT_FOUND 没有下一页链接'} }
+            if $i < $page { errors raise 'CX_NOT_FOUND 没有下一页链接' }
             {rows: $result.rows}
         } else {
-            if $next =~ '^(javascript:|#)' { error make {msg: 'CX_UNSUPPORTED 动态翻页需要实际列表 URL'} }
+            if $next =~ '^(javascript:|#)' { errors raise 'CX_UNSUPPORTED 动态翻页需要实际列表 URL' }
             let target = absolute $res.url $next
-            if $target in $links { error make {msg: 'CX_PARSE_ERROR 分页循环'} }
+            if $target in $links { errors raise 'CX_PARSE_ERROR 分页循环' }
             {rows: $result.rows, next: $target}
         }
     }
@@ -424,7 +449,7 @@ export def paginate [s, urls, ref, page, all, xhr, handler] {
 
 # 可选查询允许缺少数据，但认证失效和限流必须中止整条请求链。
 export def check-fatal [message: string] {
-    if $message =~ 'CX_AUTH_EXPIRED|CX_RATE_LIMITED|CX_CONFIG_ERROR' { error make {msg: $message} }
+    if $message =~ 'CX_AUTH_EXPIRED|CX_RATE_LIMITED|CX_CONFIG_ERROR' { errors raise $message }
 }
 
 # 每种模板必须解析成功才能停止回退。
@@ -442,7 +467,5 @@ export def attempt [urls: list<any>, handler: closure] {
         check-fatal $result.problem
         $errors = ($errors | append $result.problem)
     }
-    error make {
-        msg: ($errors | uniq | str join ' / ')
-    }
+    errors raise ($errors | uniq | str join ' / ')
 }

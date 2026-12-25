@@ -2,6 +2,7 @@ use internal/workers.nu
 use internal/privacy.nu
 use internal/net.nu
 use internal/ranges.nu
+use internal/errors.nu
 use course_catalog.nu
 use courseware.nu
 
@@ -21,14 +22,24 @@ export def "resource metadata" [
     record -> oneof<table, list<string>, record, string>
     string -> oneof<table, list<string>, record, string>
 ] {
+    let id_span = if $id != null { (metadata $id).span }
+    let unsafe = $session != null
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
         let s = net options $session $timeout $debug
         let key = $id | default (if ($input | describe) == 'string' { $input } else { $input.object_id? })
-        if ($key | is-empty) or $key !~ '^[a-zA-Z0-9_-]+$' { error make {msg: '缺少有效的 object_id'} }
+        if ($key | is-empty) or $key !~ '^[a-zA-Z0-9_-]+$' {
+            if $id != null {
+                errors raise '缺少有效的 object_id' --unsafe=$unsafe --labels [
+                    (errors label 'object_id 只能包含字母、数字、下划线和连字符' $id_span)
+                ]
+            } else {
+                errors raise '缺少有效的 object_id' --hint '请传入 object_id 参数，或从管道传入含 object_id 的记录'
+            }
+        }
         net attempt [$net.study $net.portal] {|host|
             let result = net fetch $s $"($host)/ananas/status/($key)?k=&_dc=(date now | format date '%s%3f')" $"($net.study)/"
-            if $full or $raw { net output $result $full } else { metadata $key $result.html $result.url }
+            if $full or $raw { net output $result $full } else { parse-metadata $key $result.html $result.url }
         }
     }
 }
@@ -43,14 +54,14 @@ export def has-media [raw: record]: nothing -> bool {
     }
 }
 
-export def metadata [key, data, base] {
+export def parse-metadata [key, data, base] {
     let raw = if ($data | describe) == 'string' {
         $data | from json
     } else {
         $data
     }
     if ($raw.filename? | is-empty) and not (has-media $raw) {
-        error make {msg: $"资源 ($key) 未就绪或不可用"}
+        errors raise $"资源 ($key) 未就绪或不可用"
     }
     let duration = try { ($raw.duration | into int) * 1sec }
     let size = try {
@@ -102,10 +113,16 @@ export def "course resources" [
     string -> table<kind: string, source: string>
     table -> table<kind: string, source: string>
 ] {
+    let source_span = (metadata $source).span
+    let unsafe = $session != null
     $in | privacy stream --collect=$collect --per-row $redact $session false true {
         let input = $in
         let s = net options $session $timeout $debug
-        if $source not-in [all material chapter] { error make {msg: 'source 可选 all / material / chapter'} }
+        if $source not-in [all material chapter] {
+            errors raise '不支持的 --source 选项' --unsafe=$unsafe --labels [
+                (errors label '可选 all、material 或 chapter' $source_span)
+            ]
+        }
         let c = course_catalog ready $s $input
         [material chapter] | where {|k| $source in [all $k] } | each --flatten {|k|
             if $k == material {
@@ -144,9 +161,7 @@ def locations [s, row] {
     if ($row.download_url? | is-not-empty) { return [$row.download_url] }
     let info = resource metadata $row.object_id --session $s
     if not $info.downloadable {
-        error make {
-            msg: '没有原文件下载地址，预览地址请查看 cx resource metadata'
-        }
+        errors raise '没有原文件下载地址，预览地址请查看 cx resource metadata'
     }
     [$info.download_url]
 }
@@ -189,7 +204,7 @@ def transfer [s, url, temp, retries, progress, resume] {
     }
     let chunk = $"($temp).chunk"
     for i in 0..7 {
-        if ($target | url parse | get scheme) != 'https' { error make {msg: '下载地址需要 HTTPS'} }
+        if ($target | url parse | get scheme) != 'https' { errors raise '下载地址需要 HTTPS' }
         let source = $target | hash sha256
         let offset = if $existing > 0 and $saved.size? == $existing and $saved.source? == $source { $existing } else { 0 }
         let range = if $offset > 0 {
@@ -198,7 +213,7 @@ def transfer [s, url, temp, retries, progress, resume] {
             []
         }
         let lines = net headers $s $target 'https://pan-yz.chaoxing.com/' | transpose k v | each {|p|
-            if $p.v =~ '[\r\n]' { error make {msg: '请求头包含换行'} }
+            if $p.v =~ '[\r\n]' { errors raise '请求头包含换行' }
             $"($p.k): ($p.v)"
         } | str join (char nl)
         if $progress { print -e $"[cx] 从 ($offset) 字节开始下载，主机 ($target | url parse | get host)" }
@@ -208,43 +223,43 @@ def transfer [s, url, temp, retries, progress, resume] {
         let info = try {
             $report | first | from json
         } catch {
-            error make {msg: $failure}
+            errors raise $failure
         }
-        if $info.http_code == 401 { error make {msg: 'CX_AUTH_EXPIRED'} }
-        if $info.http_code == 429 { error make {msg: 'CX_RATE_LIMITED'} }
+        if $info.http_code == 401 { errors raise 'CX_AUTH_EXPIRED' }
+        if $info.http_code == 429 { errors raise 'CX_RATE_LIMITED' }
         if $info.http_code in [301 302 303 307 308] {
             $target = $info.redirect_url
             continue
         }
         if $info.http_code not-in [200 206] or $info.size_download == 0 or ($info.content_type? | default '') =~ '(?i)text/html|application/(json|xhtml)' {
-            error make {msg: $"($failure) 未获得原文件 HTTP ($info.http_code)"}
+            errors raise $"($failure) 未获得原文件 HTTP ($info.http_code)"
         }
         let partial = $info.http_code == 206
         let interval = $report | get -o 1 | default '' | str replace -r '^range:' ''
         let tag = $report | get -o 2 | default '' | str replace -r '^etag:' ''
         let bytes = ls -l $chunk | first | get size | into int
-        if $bytes != $info.size_download { error make {msg: '下载大小不匹配'} }
+        if $bytes != $info.size_download { errors raise '下载大小不匹配' }
         if $result.exit_code != 0 {
             if $resume and not $partial and $result.exit_code in [18 28 56] and (ranges strong $tag) {
                 rm -f $marker
                 mv -f $chunk $temp
                 {source: $source, tag: $tag, size: $bytes} | to json -r | save $marker
             }
-            error make {msg: $failure}
+            errors raise $failure
         }
         if $resume { rm -f $marker }
         if $partial {
-            if $offset == 0 or $tag != $saved.tag or not (ranges complete-range $interval $offset $bytes) { error make {msg: '续传响应与本地文件不匹配'} }
+            if $offset == 0 or $tag != $saved.tag or not (ranges complete-range $interval $offset $bytes) { errors raise '续传响应与本地文件不匹配' }
             open --raw $chunk | save -r --append $temp
             rm $chunk
         } else {
             mv -f $chunk $temp
         }
         let size = ls -l $temp | first | get size
-        if $partial and ($size | into int) != ($offset + $bytes) { error make {msg: '续传未完成'} }
+        if $partial and ($size | into int) != ($offset + $bytes) { errors raise '续传未完成' }
         return $size
     }
-    error make {msg: '文件重定向次数过多'}
+    errors raise '文件重定向次数过多'
 }
 
 def save-one [s, row, output, flat, conflict, resume, retries, progress] {
@@ -253,7 +268,7 @@ def save-one [s, row, output, flat, conflict, resume, retries, progress] {
     }
     let dir = [$output ...$dirs] | path join | path expand
     let file = if ($row.data_id? | is-empty) and ($row.download_url? | is-empty) { enrich $s $row } else { $row }
-    if $file.downloadable? == false { error make {msg: '没有可用的原文件下载地址'} }
+    if $file.downloadable? == false { errors raise '没有可用的原文件下载地址' }
     let name = safe-name (
         $file.name?
         | default --empty $file.object_id?
@@ -263,7 +278,7 @@ def save-one [s, row, output, flat, conflict, resume, retries, progress] {
     if ($dest | path exists) {
         match $conflict {
             skip => { return {file: $dest, status: skipped} }
-            error => { error make {msg: '目标已存在'} }
+            error => { errors raise '目标已存在' }
             rename => {
                 let parts = $name | path parse
                 mut i = 1
@@ -274,7 +289,7 @@ def save-one [s, row, output, flat, conflict, resume, retries, progress] {
                 }
             }
             overwrite => {
-                if ($dest | path type) == 'dir' { error make {msg: '同名目录已存在'} }
+                if ($dest | path type) == 'dir' { errors raise '同名目录已存在' }
             }
         }
     }
@@ -289,13 +304,13 @@ def save-one [s, row, output, flat, conflict, resume, retries, progress] {
         if $progress { print -e $"[cx] ($target)" }
         let size = net attempt (locations $s $file) {|u| transfer $s $u $temp $retries $progress $resume }
         if $conflict == 'overwrite' { mv -f $temp $target } else { mv -n $temp $target }
-        if ($temp | path exists) { error make {msg: '目标已存在'} }
+        if ($temp | path exists) { errors raise '目标已存在' }
         if $progress { print -e $"[cx] 已保存 ($size)" }
         {file: $target, status: saved, size: $size}
     } catch {|e|
         if ($chunk | path exists) { rm $chunk }
         if not $resume and ($temp | path exists) { rm $temp }
-        error make {msg: $e.msg}
+        errors raise $e.msg
     }
 }
 
@@ -315,11 +330,22 @@ export def download [
     record -> table<status: string>
     table -> table<status: string>
 ] {
+    let conflict_span = (metadata $conflict).span
+    let retry_span = (metadata $retry).span
+    let unsafe = $session != null
     $in | privacy output $redact $session false true {
         let rows = $in
         let s = net auth $session
         let mode = if $force { 'overwrite' } else { $conflict }
-        if $mode not-in [skip overwrite rename error] or $retry < 0 { error make {msg: '请检查 --conflict 或 --retry'} }
+        let bad_mode = $mode not-in [skip overwrite rename error]
+        let bad_retry = $retry < 0
+        if $bad_mode or $bad_retry {
+            let labels = [
+                (if $bad_mode { errors label '可选 skip、overwrite、rename 或 error' $conflict_span })
+                (if $bad_retry { errors label '重试次数不能小于 0' $retry_span })
+            ]
+            errors raise '请检查 --conflict 或 --retry' --unsafe=$unsafe --labels $labels
+        }
         [$rows] | each --flatten { $in } | where {|r| $r.kind? != 'folder' } | each {|r|
             try { save-one $s $r $output $flat $mode $resume $retry ($progress and not $redact) } catch {|e|
                 net check-fatal $e.msg

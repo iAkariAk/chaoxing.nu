@@ -1,5 +1,6 @@
 use internal/privacy.nu
 use internal/session.nu resolve
+use internal/errors.nu
 export use api.nu *
 export use login.nu *
 export use course_catalog.nu [
@@ -40,6 +41,7 @@ export def "resource manifest" [
     list -> nothing
 ] {
     let input = $in
+    let file_span = (metadata $file).span
     let rows = if $redact { privacy mask $input null false false } else { $input }
     match (
         $file
@@ -56,7 +58,13 @@ export def "resource manifest" [
         csv => {
             $rows | reject -o raw | to csv | save -r --force=$force $file
         }
-        _ => { error make {msg: '支持 .json、.nuon、.csv'} }
+        _ => {
+            errors raise '仅支持 .json、.nuon 或 .csv 文件' --labels [
+                (
+                    errors label '请使用 .json、.nuon 或 .csv 后缀' $file_span
+                )
+            ]
+        }
     }
 }
 
@@ -71,7 +79,7 @@ export def --env load [
     let input = $in
     let selected = if $value == null { $input } else { $value }
     if $selected == null {
-        error make {msg: "请使用 cx load $session 或 $session | cx load"}
+        errors raise "请使用 cx load $session 或 $session | cx load" --hint "例如：open session.json | cx load"
     }
     $env.CX_SESSION = (resolve $selected)
 }

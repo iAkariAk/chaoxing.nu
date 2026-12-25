@@ -4,6 +4,7 @@ use pages.nu
 use courseware.nu
 use internal/net.nu
 use internal/portal.nu
+use internal/errors.nu
 
 # 按来源列出作业、考试和课堂活动待办。
 #
@@ -18,7 +19,14 @@ export def todo [
     --collect # 返回完整表
     --redact # 等长遮盖个人信息
 ]: nothing -> table<kind: string, source: string> {
-    if $only not-in [all homework exams activities] { error make {msg: 'CX_UNSUPPORTED 未知待办来源'} }
+    let only_span = (metadata $only).span
+    if $only not-in [all homework exams activities] {
+        errors raise 'CX_UNSUPPORTED 未知待办来源' --unsafe=($session != null) --labels [
+            (
+                errors label '可选 all、homework、exams 或 activities' $only_span
+            )
+        ]
+    }
     privacy stream --collect=$collect $redact $session false true {
         let sources = if $only == 'all' { [homework exams activities] } else { [$only] }
         $sources | each --flatten {|src|
@@ -109,8 +117,8 @@ def timetable [mode, now, session, timeout] {
     let number = try {
         $calendar.current_week | into int
     }
-    if $number == null { error make {msg: 'CX_UNAVAILABLE 缺少当前教学周，无法跨周查询'} }
-    if $s.endpoints?.schedule? != null { error make {msg: 'CX_UNSUPPORTED 自定义课表入口不支持切换教学周'} }
+    if $number == null { errors raise 'CX_UNAVAILABLE 缺少当前教学周，无法跨周查询' }
+    if $s.endpoints?.schedule? != null { errors raise 'CX_UNSUPPORTED 自定义课表入口不支持切换教学周' }
     let following = pages schedule --session $s --week ($number + 1)
     let result = select-lessons $following $mode $now 7
     if $mode == 'next' {

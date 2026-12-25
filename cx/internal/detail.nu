@@ -1,15 +1,16 @@
 use net.nu
 use temporal.nu
 use portal.nu
+use errors.nu
 
 # 只补充来源明确的字段。保留服务端已有的同名字段和嵌套载荷。
 def normalize [kind, obj] {
-    if ($obj | describe) !~ '^record' { error make {msg: 'CX_PARSE_ERROR 详情应为记录'} }
-    if $obj.code? in [401 '401'] { error make {msg: 'CX_AUTH_EXPIRED 详情需要登录'} }
-    if $obj.code? in [403 '403'] { error make {msg: 'CX_PERMISSION_DENIED 无权查看详情'} }
-    if $obj.code? in [429 '429'] { error make {msg: 'CX_RATE_LIMITED 详情请求受限'} }
+    if ($obj | describe) !~ '^record' { errors raise 'CX_PARSE_ERROR 详情应为记录' }
+    if $obj.code? in [401 '401'] { errors raise 'CX_AUTH_EXPIRED 详情需要登录' }
+    if $obj.code? in [403 '403'] { errors raise 'CX_PERMISSION_DENIED 无权查看详情' }
+    if $obj.code? in [429 '429'] { errors raise 'CX_RATE_LIMITED 详情请求受限' }
     if $obj.success? == false or $obj.status? == false or $obj.result? == false {
-        error make {msg: 'CX_HTTP_ERROR 详情接口返回失败'}
+        errors raise 'CX_HTTP_ERROR 详情接口返回失败'
     }
     let data = if ($obj.data? | describe) =~ '^record' { $obj.data } else { $obj }
     let nested = $data | get -o $kind
@@ -76,11 +77,11 @@ def normalize [kind, obj] {
                 text: ($common.text | default $r.msg?)
             }
         }
-        _ => { error make {msg: 'CX_UNSUPPORTED 未知详情类型'} }
+        _ => { errors raise 'CX_UNSUPPORTED 未知详情类型' }
     }
     let mapped = $common | merge ($fields | compact) | compact
     if ($mapped | is-empty) and ($r.id? == null) and ($r.list? == null) {
-        error make {msg: 'CX_PARSE_ERROR 未识别详情响应'}
+        errors raise 'CX_PARSE_ERROR 未识别详情响应'
     }
     $mapped | merge $obj
 }
@@ -104,7 +105,7 @@ export def decode [kind, payload, base] {
         try {
             $payload | from json
         } catch {
-            error make {msg: 'CX_PARSE_ERROR 无效详情 JSON'}
+            errors raise 'CX_PARSE_ERROR 无效详情 JSON'
         }
     } else { $payload }
     if ($obj | describe) =~ '^(list|table)' {

@@ -1,5 +1,6 @@
 use net.nu
 use temporal.nu
+use errors.nu
 
 const inbox = 'https://notice.chaoxing.com/pc/notice/getNoticeList'
 const noticeHome = 'https://notice.chaoxing.com/pc/notice/myNotice'
@@ -83,7 +84,7 @@ def unpack [kind, obj] {
     let payload = $obj.notices? | default $obj.msg? | default $obj.data? | default $obj
     if ($payload | describe) =~ '^(list|table)' { return {list: $payload} }
     if ($payload | describe) !~ '^record' or 'list' not-in $payload {
-        error make {msg: $"CX_PARSE_ERROR ($kind) 响应缺少列表"}
+        errors raise $"CX_PARSE_ERROR ($kind) 响应缺少列表"
     }
     $payload
 }
@@ -116,7 +117,7 @@ def stream-pages [s, kind, parent, top, opts] {
             if $book { $common | insert querySubFolder 0 } else { $common | merge {maxW: 80 searchType: ''} }
         }
         let res = net fetch $s (net query $base $args) $ref --xhr
-        let obj = try { $res.body | from json } catch { error make {msg: $"CX_PARSE_ERROR ($kind) 需要 JSON 响应"} }
+        let obj = try { $res.body | from json } catch { errors raise $"CX_PARSE_ERROR ($kind) 需要 JSON 响应" }
         let data = unpack $kind $obj
         let rows = if $opts.raw or $opts.full { net output $res $opts.full } else {
             let rendered = $data.list | each {|r| render $kind $r }
@@ -155,9 +156,21 @@ def unique-items [preserve] {
 
 export def tree [s, parent, opts] {
     if $opts.raw or $opts.full or $opts.page != 1 {
-        error make {
-            msg: '递归笔记需要从第一页读取解析结果，不支持 --raw 或 --full'
-        }
+        let labels = [
+            (
+                errors label '递归模式需要从第 1 页解析目录结构' $opts.recursive_span?
+            )
+            (
+                if $opts.raw { errors label '不能与 --recursive 同时使用' $opts.raw_span? }
+            )
+            (
+                if $opts.full { errors label '不能与 --recursive 同时使用' $opts.full_span? }
+            )
+            (
+                if $opts.page != 1 { errors label '递归模式必须从第 1 页开始' $opts.page_span? }
+            )
+        ]
+        errors raise '递归笔记需要从第一页读取解析结果，不支持 --raw 或 --full' --labels $labels
     }
     let query = $opts | merge {only_notes: false all: true}
     # 广度优先，每次消费一个目录，保留待访问目录和已输出条目的键。

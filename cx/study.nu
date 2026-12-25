@@ -1,5 +1,6 @@
 use internal/net.nu
 use internal/privacy.nu
+use internal/errors.nu
 use internal/workers.nu
 use internal/portal.nu
 use internal/study.nu
@@ -135,14 +136,14 @@ export def "discussion replies" [
         let items = if ($in | describe) =~ '^record' { [$in] } else { $in | default [] }
         $items | each --flatten {|item|
             if ($item | describe) !~ '^record' {
-                error make {msg: 'CX_UNSUPPORTED 讨论回复需要讨论记录或 --url'}
+                errors raise 'CX_UNSUPPORTED 讨论回复需要讨论记录或 --url' --hint '请从管道传入讨论记录，或使用 --url 指定讨论详情地址'
             }
             let detail_row = if ('replies' in $item) or ('replyList' in $item) {
                 $item
             } else if ($item.url? | is-not-empty) {
                 $item | pages discussion detail --session $session --debug=$debug --timeout $timeout --collect
             } else {
-                error make {msg: 'CX_UNSUPPORTED 讨论记录缺少 replies 或 url'}
+                errors raise 'CX_UNSUPPORTED 讨论记录缺少 replies 或 url' --hint '请传入含 replies 或 url 的讨论记录，或使用 --url 指定地址'
             }
             let rows = if ($detail_row | describe) =~ '^(list|table)' { $detail_row } else { [$detail_row] }
             $rows | each --flatten {|d|

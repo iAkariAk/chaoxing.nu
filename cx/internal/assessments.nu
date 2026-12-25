@@ -1,5 +1,6 @@
 use net.nu
 use temporal.nu
+use errors.nu
 use blocks.nu
 
 def attr [node, selector, key] {
@@ -274,9 +275,7 @@ export def homework-detail [html, base] {
         let payload = $html | from json
         let markup = $payload.html? | default $payload.data?.html? | default $payload.data?
         if ($markup | describe) == 'string' and $markup =~ '^\s*<' { return (homework-detail $markup $base) }
-        error make {
-            msg: 'CX_PARSE_ERROR 未识别作业详情 JSON，可用 --raw 查看原始响应'
-        }
+        errors raise 'CX_PARSE_ERROR 未识别作业详情 JSON，可用 --raw 查看原始响应'
     }
     let h = $html | str replace -ar '(?is)<(script|style|noscript)\b[^>]*>.*?</(?:script|style|noscript)>' ''
     let title = label $h '.mark_title' | default (label $h '.work-title') | default (label $h h1)
@@ -290,9 +289,7 @@ export def homework-detail [html, base] {
         first-text $h ['.work-detail' 'main' 'article' '.content']
     }
     if ($items | is-empty) and ($text | is-empty) {
-        error make {
-            msg: 'CX_PARSE_ERROR 未找到作业题目或正文，请确认链接和查看权限'
-        }
+        errors raise 'CX_PARSE_ERROR 未找到作业题目或正文，请确认链接和查看权限'
     }
     {
         name: $title
@@ -514,14 +511,18 @@ export def exams [html, base] {
 }
 
 export def work-pages [s, link, opts, course, ref] {
-    if $opts.page < 1 { error make {msg: '页码从 1 开始'} }
+    if $opts.page < 1 {
+        errors raise '页码不能小于 1' --labels [
+            (errors label '请输入不小于 1 的整数' $opts.page_span?)
+        ]
+    }
     net pages $opts null {|page token|
         let url = net query $link {pageNum: $page}
         let r = net fetch $s $url $ref
         let count = $r.html | parse -r 'pageNum\s*:\s*(?<pages>\d+)' | get -o 0.pages | default 1 | into int
         let rows = if $opts.raw or $opts.full { net output $r $opts.full } else {
             let items = homework $r.html $r.url (response-time $r)
-            if ($items | is-empty) and $r.html !~ '暂无|没有作业|no-content|noData|empty|没有更多' { error make {msg: 'CX_PARSE_ERROR 未识别作业列表'} }
+            if ($items | is-empty) and $r.html !~ '暂无|没有作业|no-content|noData|empty|没有更多' { errors raise 'CX_PARSE_ERROR 未识别作业列表' }
             $items | where {|x|
                 ($course.course_id? == null or (net id-key $x.course_id?) == (net id-key ($course.course_id | into string))) and ($course.class_id? == null or (net id-key $x.class_id?) == (net id-key ($course.class_id | into string)))
             } | each {|x| $x | update course_name ($x.course_name | default $course.name?) }

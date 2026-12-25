@@ -1,3 +1,5 @@
+use errors.nu
+
 def attr [html, css, key] {
     $html | query web -q $css -a $key | where $it != '' | get -o 0
 }
@@ -42,14 +44,14 @@ def courses [h] {
              semester: (label $item '.semester,.term,.course-semester' | default --empty null) status: $status}
         }
     } | uniq-by url
-    if ($data | is-empty) and $h !~ '暂无课程|没有课程' { error make {msg: '未识别课程列表'} }
+    if ($data | is-empty) and $h !~ '暂无课程|没有课程' { errors raise '未识别课程列表' }
     $data
 }
 
 def chapters [h] {
     let units = $h | query web -q '.chapter_unit' -m
     let groups = if ($units | is-empty) { [$h] } else { $units }
-    if $h !~ 'chapter_item|暂无章节|暂无目录' { error make {msg: '未识别章节页面'} }
+    if $h !~ 'chapter_item|暂无章节|暂无目录' { errors raise '未识别章节页面' }
     $groups | each {|unit|
         let title = attr $unit '.catalog_name span[title]' title
         let items = $unit | query web -q '.chapter_item' -m
@@ -120,7 +122,7 @@ def materials [h] {
         } | append ($objects | where {|o| $o.data_id != null and $o.data_id not-in $ids }))
     }
     if ($objects | is-empty) and $h !~ '暂无资料|暂无数据|暂无文件|文件夹为空|没有资料|暂无内容|noData|no_data' {
-        error make {msg: '未识别资料列表'}
+        errors raise '未识别资料列表'
     }
     $objects
 }
@@ -152,7 +154,7 @@ def listing [h] {
              href: (attr $row 'a[href]' href | default (attr $row '[data-url]' data-url))}
         }
     }
-    if ($result | is-empty) and $h !~ '暂无|没有数据' { error make {msg: '未找到列表，请使用实际列表 iframe URL'} }
+    if ($result | is-empty) and $h !~ '暂无|没有数据' { errors raise '未找到列表，请使用实际列表 iframe URL' }
     $result
 }
 
@@ -227,12 +229,12 @@ export def decode [mode: string] {
                 school: (label $h '.school-name,.school,.unitName')
                 avatar: (attr $h '.avatar img,img.avatar,#photo' src)
             }
-            if ($row | compact --empty | is-empty) { error make {msg: '未识别个人信息'} }
+            if ($row | compact --empty | is-empty) { errors raise '未识别个人信息' }
             $row
         }
         detail => {
             if $h =~ '(?i)没有权限|无权限|权限不足|无权访问|访问受限|禁止访问' {
-                error make {msg: 'CX_PERMISSION_DENIED 详情页拒绝访问'}
+                errors raise 'CX_PERMISSION_DENIED 详情页拒绝访问'
             }
             let name = preferred-label $h [
                 '.work-title'
@@ -255,7 +257,7 @@ export def decode [mode: string] {
                 $h | query web -d -q 'body' | flatten | str join ' '
             } else { '' }
             if ($name | is-empty) and ($text | is-empty) {
-                error make {msg: 'CX_PARSE_ERROR 未识别详情页面'}
+                errors raise 'CX_PARSE_ERROR 未识别详情页面'
             }
             let author = preferred-label $h ['.author' '.creator' '[rel="author"]']
             let published = attr $h time datetime | default --empty (preferred-label $h ['time' '.publish-time'])
@@ -278,6 +280,6 @@ export def decode [mode: string] {
                 )
             }
         }
-        _ => { error make {msg: $"CX_UNSUPPORTED ($mode)"} }
+        _ => { errors raise $"CX_UNSUPPORTED ($mode)" }
     }
 }

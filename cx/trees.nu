@@ -2,6 +2,7 @@ use internal/net.nu
 use internal/privacy.nu
 use internal/portal.nu
 use internal/feeds.nu
+use internal/errors.nu
 
 # 递归列出云盘目录树。
 @example '列出云盘目录树' 'cx drive tree --max-depth 3'
@@ -14,7 +15,12 @@ export def "drive tree" [
     --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> table {
-    if $max_depth < 0 or $max_depth > 50 { error make {msg: '最大递归深度需在 0 到 50 之间'} }
+    let depth_span = (metadata $max_depth).span
+    if $max_depth < 0 or $max_depth > 50 {
+        errors raise '最大递归深度需在 0 到 50 之间' --unsafe=($session != null) --labels [
+            (errors label '请输入 0 到 50 之间的整数' $depth_span)
+        ]
+    }
     $in | privacy stream --collect=$collect $redact $session false true {
         let s = net options $session $timeout $debug
         let root_id = $folder | default ''
@@ -54,8 +60,25 @@ export def "drive search" [
     --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> table {
-    if ($query | is-empty) { error make {msg: '搜索关键词不能为空'} }
-    if $kind not-in [all file folder] { error make {msg: '类型筛选仅支持 all、file、folder'} }
+    let query_span = (metadata $query).span
+    let kind_span = (metadata $kind).span
+    let depth_span = (metadata $max_depth).span
+    let unsafe = $session != null
+    if ($query | is-empty) {
+        errors raise '搜索关键词不能为空' --unsafe=$unsafe --labels [
+            (errors label '请输入非空搜索关键词' $query_span)
+        ]
+    }
+    if $kind not-in [all file folder] {
+        errors raise '类型筛选仅支持 all、file、folder' --unsafe=$unsafe --labels [
+            (errors label '可选 all、file 或 folder' $kind_span)
+        ]
+    }
+    if $max_depth < 0 or $max_depth > 50 {
+        errors raise '最大递归深度需在 0 到 50 之间' --unsafe=$unsafe --labels [
+            (errors label '请输入 0 到 50 之间的整数' $depth_span)
+        ]
+    }
     let needle = $query | str lowercase
     $in | privacy stream --collect=$collect $redact $session false true {
         drive tree --folder $folder --max-depth $max_depth --session $session --debug=$debug --timeout $timeout

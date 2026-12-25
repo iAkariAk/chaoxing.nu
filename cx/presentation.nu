@@ -1,5 +1,6 @@
 use internal/privacy.nu
 use internal/blocks.nu
+use internal/errors.nu
 use internal/assessments.nu
 use internal/net.nu
 use courseware.nu extract
@@ -383,7 +384,7 @@ def display [r, format] {
     let atts = $r.attachments? | default [] | append ($r.files? | default [])
     let lnks = $r.links? | default []
     if ($title | is-empty) and ($pts == null) and ($body_blocks | is-empty) and ($imgs | is-empty) and ($atts | is-empty) and ($lnks | is-empty) {
-        error make {msg: 'CX_UNSUPPORTED 未找到可渲染的正文'}
+        errors raise 'CX_UNSUPPORTED 未找到可渲染的正文' --hint '请传入含 cards、questions、name、text 或附件字段的记录'
     }
     if $format == 'html' {
         let parts = [

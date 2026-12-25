@@ -1,5 +1,6 @@
 use internal/privacy.nu
 use internal/temporal.nu
+use internal/errors.nu
 
 def escape [value: string] {
     $value
@@ -25,7 +26,12 @@ def fold [line: string] {
     $parts | append $part | str join (char crlf)
 }
 
-def event-day [row, monday, now] {
+def event-day [
+    row
+    monday
+    now
+    monday_span?: record<start: int, end: int>
+] {
     let date = $row.date? | default '' | into string | str trim | str replace -a '/' '-'
     let day = try {
         $row.day | into int
@@ -36,11 +42,11 @@ def event-day [row, monday, now] {
             $date | into datetime --format '%Y-%m-%d'
         }
         if $d == null or ($day != null and ($d | format date '%u' | into int) != $day) {
-            error make {msg: 'CX_PARSE_ERROR 课程日期无效或与星期冲突'}
+            errors raise 'CX_PARSE_ERROR 课程日期无效或与星期冲突'
         }
         return ($d | format date '%Y%m%d')
     }
-    if $day not-in 1..7 { error make {msg: 'CX_PARSE_ERROR 缺少有效星期或完整日期'} }
+    if $day not-in 1..7 { errors raise 'CX_PARSE_ERROR 缺少有效星期或完整日期' }
     let start = if $monday != null { $monday } else {
         let week = try {
             $row.week | into int
@@ -49,9 +55,7 @@ def event-day [row, monday, now] {
             $row.current_week | into int
         }
         if $week == null or $current == null or ($week - $current | math abs) > 53 {
-            error make {
-                msg: 'CX_UNAVAILABLE 缺少有效教学周，请用 --week-start 指定周一'
-            }
+            errors raise 'CX_UNAVAILABLE 缺少有效教学周，请用 --week-start 指定周一' --hint '例如：--week-start 2026-03-02'
         }
         let delta = (($week - $current) * 7) + 1 - ($now | format date '%u' | into int)
         $now + ($delta * 1day)
@@ -63,9 +67,11 @@ def event-day [row, monday, now] {
             $expected | into datetime --format '%Y-%m-%d' | format date '%Y%m%d'
         }
         if $parsed != ($d | format date '%Y%m%d') {
-            error make {
-                msg: 'CX_PARSE_ERROR 日期与教学周冲突，请检查课表及 --week-start'
-            }
+            errors raise 'CX_PARSE_ERROR 日期与教学周冲突，请检查课表及 --week-start' --labels [
+                (
+                    if $monday != null { errors label '与课表日期或星期冲突' $monday_span }
+                )
+            ]
         }
     }
     $d | format date '%Y%m%d'
@@ -74,7 +80,7 @@ def event-day [row, monday, now] {
 def clock [value] {
     let parts = $value | default '' | parse -r '^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$' | get -o 0
     if $parts == null or ($parts.capture0 | into int) > 23 {
-        error make {msg: 'CX_PARSE_ERROR 无法确定课程起止时间'}
+        errors raise 'CX_PARSE_ERROR 无法确定课程起止时间'
     }
     ($parts.capture0 | fill -a r -w 2 -c '0') + $parts.capture1 + ($parts.capture2? | default --empty '00')
 }
@@ -107,16 +113,16 @@ def utc-stamp [dt: datetime] {
 }
 
 def timed-event [row, stamp, redact] {
-    if ($row.error? | is-not-empty) { error make {msg: 'CX_UNAVAILABLE 不能导出错误记录'} }
-    if ($row.name? | is-empty) { error make {msg: 'CX_PARSE_ERROR 缺少事件名称'} }
+    if ($row.error? | is-not-empty) { errors raise 'CX_UNAVAILABLE 不能导出错误记录' }
+    if ($row.name? | is-empty) { errors raise 'CX_PARSE_ERROR 缺少事件名称' }
     let kind = item-kind $row
     let start_dt = temporal instant $row.start_time?
     let end_dt = temporal instant ($row.end_time? | default $row.deadline?)
     if $start_dt == null and $end_dt == null {
-        error make {msg: 'CX_PARSE_ERROR 缺少有效时间，无法导出日历事件'}
+        errors raise 'CX_PARSE_ERROR 缺少有效时间，无法导出日历事件'
     }
     if $start_dt != null and $end_dt != null and $end_dt < $start_dt {
-        error make {msg: 'CX_PARSE_ERROR 结束时间早于开始时间'}
+        errors raise 'CX_PARSE_ERROR 结束时间早于开始时间'
     }
     # 作业只导出截止时刻，不按开放窗口生成跨天日程。
     let span = if $kind == 'homework' {
@@ -175,13 +181,20 @@ def timed-event [row, stamp, redact] {
     {uid: $uid, lines: $lines}
 }
 
-def schedule-event [row, week_start, now, stamp, redact] {
-    if ($row.error? | is-not-empty) { error make {msg: 'CX_UNAVAILABLE 不能导出错误记录'} }
-    if ($row.name? | is-empty) { error make {msg: 'CX_PARSE_ERROR 缺少课程名称'} }
-    let day = event-day $row $week_start $now
+def schedule-event [
+    row
+    week_start
+    now
+    stamp
+    redact
+    week_start_span?: record<start: int, end: int>
+] {
+    if ($row.error? | is-not-empty) { errors raise 'CX_UNAVAILABLE 不能导出错误记录' }
+    if ($row.name? | is-empty) { errors raise 'CX_PARSE_ERROR 缺少课程名称' }
+    let day = event-day $row $week_start $now $week_start_span
     let start = clock $row.start_time?
     let end = clock $row.end_time?
-    if ($end | into int) <= ($start | into int) { error make {msg: 'CX_PARSE_ERROR 课程结束时间须晚于开始时间'} }
+    if ($end | into int) <= ($start | into int) { errors raise 'CX_PARSE_ERROR 课程结束时间必须晚于开始时间' }
     let identity = $row.lesson_id? | default --empty [$row.course_id? $row.class_id? $row.name $row.room? $row.teacher?]
     let uid = [$identity $day $start] | to nuon | hash sha256
     let r = if $redact { privacy mask $row null false false } else { $row }
@@ -220,8 +233,11 @@ export def "calendar export" [
     table -> string
 ] {
     let input = $in
+    let week_start_span = if $week_start != null { (metadata $week_start).span }
     if $week_start != null and ($week_start | format date '%u') != '1' {
-        error make {msg: 'CX_UNSUPPORTED --week-start 必须是周一'}
+        errors raise 'CX_UNSUPPORTED --week-start 必须是周一' --labels [
+            (errors label '请传入周一日期' $week_start_span)
+        ]
     }
     let rows = if ($input | describe) =~ '^record' { [$input] } else { $input }
     let now = date now
@@ -233,7 +249,7 @@ export def "calendar export" [
         if (is-timed-item $row) {
             timed-event $row $stamp $redact
         } else {
-            schedule-event $row $week_start $now $stamp $redact
+            schedule-event $row $week_start $now $stamp $redact $week_start_span
         }
     } | uniq-by uid | each --flatten {get lines}
     [

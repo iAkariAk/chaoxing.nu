@@ -1,6 +1,7 @@
 use internal/privacy.nu
 use internal/net.nu
 use internal/jobs.nu
+use internal/errors.nu
 use course_catalog.nu
 
 def kind [t] {
@@ -47,7 +48,7 @@ def extension [name, t] {
 }
 
 def walk [s, c, folder, enc, path, seen, recursive, opts] {
-    if $folder in $seen { error make {msg: '资料目录循环引用'} }
+    if $folder in $seen { errors raise '资料目录循环引用' }
     let args = course_catalog params $c
     let query = (
         if $folder == '0' {
@@ -63,10 +64,10 @@ def walk [s, c, folder, enc, path, seen, recursive, opts] {
     let refer = course_catalog home $c
     if $opts.raw or $opts.full {
         return (
-            net paginate $s $urls $refer $opts.page $opts.all true {|res| net output $res $opts.full }
+            net paginate $s $urls $refer $opts.page $opts.all true {|res| net output $res $opts.full } --page-span $opts.page_span?
         )
     }
-    net paginate $s $urls $refer $opts.page $opts.all true {|res| net parse-page materials $res.html }
+    net paginate $s $urls $refer $opts.page $opts.all true {|res| net parse-page materials $res.html } --page-span $opts.page_span?
     | each --flatten {|item|
         let ext = extension $item.name $item.type
         let category = if (kind $item.type) == 'other' { kind $ext } else { kind $item.type }
@@ -76,7 +77,7 @@ def walk [s, c, folder, enc, path, seen, recursive, opts] {
             extension: $ext downloadable: (if $item.type == 'afolder' { false } else if $item.data_id != null { true })
         }
         if $recursive and $item.type == 'afolder' {
-            if ($item.data_id | is-empty) { error make {msg: '缺少资料目录 ID'} }
+            if ($item.data_id | is-empty) { errors raise '缺少资料目录 ID' }
             let next = [$path $item.name] | where $it != '' | str join '/'
             [true false] | each --flatten {|self|
                 if $self { $row } else { walk $s $c $item.data_id $item.enc $next ($seen | append $folder) true ($opts | update page 1) }
@@ -105,6 +106,7 @@ export def "course materials" [
     string -> oneof<table, string, record, list<string>>
     table -> oneof<table, list<string>>
 ] {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --per-row --preserve=($raw or $full) $redact $session false true {
         let input = $in
         let s = net options $session $timeout $debug
@@ -112,7 +114,7 @@ export def "course materials" [
         let dir = $c.kind? == 'folder'
         let id = $folder | default (if $dir { $c.data_id } else { '0' })
         let path = if $dir { [$c.path $c.name] | where $it != '' | str join '/' } else { '' }
-        walk $s $c $id ($enc | default $c.enc? | default '') $path [] $recursive {page: $page all: $all raw: $raw full: $full}
+        walk $s $c $id ($enc | default $c.enc? | default '') $path [] $recursive {page: $page all: $all raw: $raw full: $full page_span: $page_span}
     }
 }
 
@@ -128,7 +130,7 @@ def card-data [html] {
             attachments: []
         }
     }
-    error make {msg: '未识别章节卡片'}
+    errors raise '未识别章节卡片'
 }
 
 def resource-url [v, base] {
@@ -187,28 +189,27 @@ def chapter-cards [s, ch, index, selected, raw, full] {
         let page = try {
             net fetch $s $"($net.study)/mooc-ans/($tail)" $refer
         } catch {|e|
-            if $e.msg !~ 'CX_NOT_FOUND' { error make {msg: $e.msg} }
+            if $e.msg !~ 'CX_NOT_FOUND' { errors raise $e.msg }
             net fetch $s $"($net.study)/($tail)" $refer
         }
         # 越界模板仍为 HTTP 200。只有未替换的模板变量和空容器同时出现才表示结束。
         if $page.html =~ '(?m)^\s*mArg\s*=\s*\$mArg\s*;' and $page.html !~ '\bmArg\s*=\s*\{' and $page.html =~ '<div\s+class="ans-cc">\s*</div>' {
             if $auto { return {} }
-            if not $raw and not $full { error make {msg: 'CX_NOT_FOUND 卡片索引超出范围'} }
+            if not $raw and not $full { errors raise 'CX_NOT_FOUND 卡片索引超出范围' }
         }
-        if $auto and $i == 128 { error make {msg: 'CX_PARSE_ERROR 未识别卡片列表结束标记'} }
+        if $auto and $i == 128 { errors raise 'CX_PARSE_ERROR 未识别卡片列表结束标记' }
         if ($raw or $full) and not $auto {
             return {out: (net output $page $full) next: $seen}
         }
         let data = card-args $page.html $page.url
         let d = $data.defaults?
         for pair in [[$d.knowledgeid? $id] [$d.courseid? $ch.course_id] [$d.clazzId? $ch.class_id]] {
-            if $pair.0 != null and (jobs key $pair.0) != (jobs key $pair.1) { error make {msg: 'CX_PARSE_ERROR 卡片章节上下文不一致'} }
+            if $pair.0 != null and (jobs key $pair.0) != (jobs key $pair.1) { errors raise 'CX_PARSE_ERROR 卡片章节上下文不一致' }
         }
         let card_id = jobs key $d.cardid?
-        if $auto and $card_id == null { error make {msg: 'CX_PARSE_ERROR 未知卡片模板，无法确认卡片数量'} }
+        if $auto and $card_id == null { errors raise 'CX_PARSE_ERROR 未知卡片模板，无法确认卡片数量' }
         if $card_id != null {
-            if $card_id in $seen { error make {msg: 'CX_PARSE_ERROR 同一章节返回了重复卡片'} }
-
+            if $card_id in $seen { errors raise 'CX_PARSE_ERROR 同一章节返回了重复卡片' }
         }
         let row = if $raw or $full { net output $page $full } else {
             $ch | merge {card_index: $i card_id: $card_id card_count: null
@@ -236,17 +237,48 @@ export def "chapter cards" [
     record -> oneof<table<card_index: int, attachments: table, links: list<string>, images: table, raw: record>, list<string>, table<url: string, status: int, body: string, headers: record, history: table, set_cookies: list>>
     table -> oneof<table<card_index: int, attachments: table, links: list<string>, images: table, raw: record>, list<string>, table<url: string, status: int, body: string, headers: record, history: table, set_cookies: list>>
 ] {
+    let index_span = if $index != null { (metadata $index).span }
+    let indexes_span = if $indexes != null { (metadata $indexes).span }
+    let unsafe = $session != null
     $in | privacy stream --collect=$collect --per-row --preserve=($raw or $full) $redact $session false true {
         let rows = $in
         let s = net options $session $timeout $debug
-        if $index != null and $indexes != null { error make {msg: '不能同时指定 --index 和 --indexes'} }
-        if ($index != null and $index < 0) or ($indexes != null and ($indexes | any {|v| $v < 0})) { error make {msg: '卡片索引不能为负数'} }
+        check-card-indexes $index $indexes $index_span $indexes_span --unsafe=$unsafe
         [$rows] | each --flatten { $in } | each --flatten {|ch|
             if $collect and $index == null and $indexes == null and not ($raw or $full) {
                 let pages = chapter-cards $s $ch $index $indexes $raw $full
                 $pages | update card_count ($pages | length)
             } else { chapter-cards $s $ch $index $indexes $raw $full }
         }
+    }
+}
+
+def check-card-indexes [
+    index
+    indexes
+    index_span?: record<start: int, end: int>
+    indexes_span?: record<start: int, end: int>
+    --unsafe
+] {
+    if $index != null and $indexes != null {
+        errors raise '不能同时指定 --index 和 --indexes' --unsafe=$unsafe --labels [
+            (errors label '已指定单个索引' $index_span)
+            (errors label '不能与 --index 同时使用' $indexes_span)
+        ]
+    }
+    if $index != null and $index < 0 {
+        errors raise '卡片索引不能为负数' --unsafe=$unsafe --labels [
+            (errors label '索引不能小于 0' $index_span)
+        ]
+    }
+    if $indexes != null and ($indexes | any {|v| $v < 0 }) {
+        let bad = $indexes | where $it < 0 | first
+        let bad_span = (metadata $bad).span
+        errors raise '卡片索引不能为负数' --unsafe=$unsafe --labels [
+            (
+                errors label '索引不能小于 0' ($bad_span | default $indexes_span)
+            )
+        ]
     }
 }
 
@@ -292,10 +324,14 @@ export def "chapter attachments" [
     record -> table<kind: string, source: string, is_job: bool, raw: record, status_conflict: bool, job_matched: bool>
     table -> table<kind: string, source: string, is_job: bool, raw: record, status_conflict: bool, job_matched: bool>
 ] {
+    let index_span = if $index != null { (metadata $index).span }
+    let indexes_span = if $indexes != null { (metadata $indexes).span }
+    let unsafe = $session != null
     $in | privacy stream --collect=$collect --per-row $redact $session false true {
         let rows = $in
         [$rows] | each --flatten { $in } | each --flatten {|row|
             if 'attachments' in $row { extract $row } else {
+                check-card-indexes $index $indexes $index_span $indexes_span --unsafe=$unsafe
                 $row | chapter cards --session $session --index $index --indexes $indexes --debug=$debug --timeout $timeout | each --flatten {|c| extract $c }
             }
         }

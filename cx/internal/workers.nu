@@ -1,3 +1,5 @@
+use errors.nu
+
 # 允许从父进程继承十进制字符串，也接受 Nu 整数。
 export def limit []: nothing -> int {
     let n = $env.CX_THREAD? | default 3
@@ -5,7 +7,7 @@ export def limit []: nothing -> int {
         $n | into int
     }
     if ($n | describe) not-in [int string] or ($n | into string) !~ '^[1-9][0-9]*$' or $value == null or $value > 32 {
-        error make {msg: 'CX_CONFIG_ERROR CX_THREAD 必须为 1 到 32 的整数'}
+        errors raise 'CX_CONFIG_ERROR CX_THREAD 必须是 1 到 32 之间的整数'
     }
     $value
 }
@@ -39,7 +41,7 @@ def dispatch [action, width, bulk] {
                     try { {rows: ($row | do $action)} } catch {|e| {failure: $e.msg} }
                 }
                 $results | each --flatten {|result|
-                    if 'failure' in $result { error make {msg: $result.failure} }
+                    if 'failure' in $result { errors raise $result.failure }
                     $result.rows
                 }
             }

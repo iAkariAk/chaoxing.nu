@@ -1,5 +1,6 @@
 use internal/privacy.nu
 use internal/net.nu
+use internal/errors.nu
 use internal/assessments.nu
 use course_catalog.nu
 use courseware.nu
@@ -22,9 +23,11 @@ export def "api get" [
     --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> oneof<list<any>, string, binary, record> {
+    let url_span = if $session == null { (metadata $url).span }
+    let timeout_span = if $session == null and $timeout != null { (metadata $timeout).span }
     $in | privacy stream --collect=$collect --preserve $redact $session false true {
-        let s = net options $session $timeout $debug
-        let r = net fetch $s (net query $url $query) ($referer | default $"($net.portal)/") --headers $headers --xhr=$xhr --inspect=$full --no-retry=(not $retry)
+        let s = net options $session $timeout $debug --timeout-span $timeout_span
+        let r = net fetch $s (net query $url $query) ($referer | default $"($net.portal)/") --headers $headers --xhr=$xhr --inspect=$full --no-retry=(not $retry) --url-span $url_span
         net output $r $full
     }
 }
@@ -47,9 +50,11 @@ export def "api post" [
     --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> oneof<list<any>, string, binary, record> {
+    let url_span = if $session == null { (metadata $url).span }
+    let timeout_span = if $session == null and $timeout != null { (metadata $timeout).span }
     $in | privacy stream --collect=$collect --preserve $redact $session false true {
-        let s = net options $session $timeout $debug
-        let r = net fetch $s (net query $url $query) ($referer | default $"($net.portal)/") --form $data --headers $headers --json=$json --xhr=$xhr --inspect=$full --no-retry
+        let s = net options $session $timeout $debug --timeout-span $timeout_span
+        let r = net fetch $s (net query $url $query) ($referer | default $"($net.portal)/") --form $data --headers $headers --json=$json --xhr=$xhr --inspect=$full --no-retry --url-span $url_span
         net output $r $full
     }
 }
@@ -66,12 +71,14 @@ export def "session refresh" [
     nothing -> record<cookie: string>
     record -> record<cookie: string>
 ] {
+    let url_span = if $session == null and $url != null { (metadata $url).span }
+    let timeout_span = if $session == null and $timeout != null { (metadata $timeout).span }
     $in | privacy output --preserve $redact $session true false {
         let input = $in
         let s = net auth $session
         let res = if $input == null {
-            let req = net options $s $timeout $debug
-            net fetch $req ($url | default $"($net.portal)/visit/interaction") 'https://i.chaoxing.com/' --no-retry
+            let req = net options $s $timeout $debug --timeout-span $timeout_span
+            net fetch $req ($url | default $"($net.portal)/visit/interaction") 'https://i.chaoxing.com/' --no-retry --url-span $url_span
         } else { $input }
         net renewed $s $res.set_cookies
     }
@@ -90,7 +97,10 @@ export def "api courses" [
     --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> oneof<string, record, list<string>, table> {
+    let page_span = (metadata $page).span
+    let unsafe = $session != null
     $in | privacy stream --collect=$collect --preserve $redact $session false true {
+        errors check-page $page $page_span --unsafe=$unsafe
         course_catalog courses --session $session --raw --folder $folder --all=$all --page $page --timeout $timeout --debug=$debug --full=$full
     }
 }
@@ -153,8 +163,15 @@ export def "api cards" [
     record -> oneof<table, list<string>, string, record>
     table -> oneof<table, list<string>>
 ] {
+    let index_span = (metadata $index).span
+    let unsafe = $session != null
     if $value != null { $value } else { $in }
     | privacy stream --collect=$collect --per-row --preserve $redact $session false true {
+        if $index < 0 {
+            errors raise '卡片索引不能为负数' --unsafe=$unsafe --labels [
+                (errors label '索引不能小于 0' $index_span)
+            ]
+        }
         $in | courseware chapter cards --session $session --raw --full=$full --debug=$debug --timeout $timeout --index $index | first
     }
 }
@@ -178,7 +195,10 @@ export def "api materials" [
     record -> oneof<string, record, list<string>, table>
     string -> oneof<string, record, list<string>, table>
 ] {
+    let page_span = (metadata $page).span
+    let unsafe = $session != null
     $in | privacy stream --collect=$collect --preserve $redact $session false true {
+        errors check-page $page $page_span --unsafe=$unsafe
         let input = $in
         $value | default $input | courseware course materials --session $session --raw --full=$full --debug=$debug --timeout $timeout --folder $folder --enc $enc --page $page --all=$all
     }
@@ -304,7 +324,7 @@ export def "parse object" [
 ] {
     $in | parse-responses $redact {
         let x = $in | body
-        resources metadata $id $x $net.study
+        resources parse-metadata $id $x $net.study
     }
 }
 
@@ -398,7 +418,12 @@ export def "parse homework detail" [
     record -> oneof<record<questions: list<string>, question_items: table>, string>
     list<oneof<string, record>> -> oneof<table, list<string>>
 ] {
-    if $format not-in [structured markdown] { error make {msg: '作业详情格式仅支持 structured 和 markdown'} }
+    let format_span = (metadata $format).span
+    if $format not-in [structured markdown] {
+        errors raise '作业详情格式仅支持 structured 和 markdown' --labels [
+            (errors label '仅支持 structured 或 markdown' $format_span)
+        ]
+    }
     $in | parse-responses $redact {
         let source = $in
         let base = if ($source | describe) =~ '^record' { $source.url? }

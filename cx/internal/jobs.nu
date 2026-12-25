@@ -1,4 +1,5 @@
 use net.nu
+use errors.nu
 
 def field [page, key] {
     $page.body | query web -q $"input#($key)" -a value | get -o 0 | default ''
@@ -18,7 +19,7 @@ export def key [v] {
 # 只读个人学习记录。分页按任务点切分，一个章节可能出现在相邻两页。
 export def report [s, c, index] {
     let enc = $index.body | parse -r 'jobEnc\s*=\s*["\x27]([^"\x27]+)' | get -o 0.capture0
-    if ($enc | is-empty) { error make {msg: 'CX_UNSUPPORTED 未提供任务点明细入口'} }
+    if ($enc | is-empty) { errors raise 'CX_UNSUPPORTED 未提供任务点明细入口' }
     let url = net absolute $index.url ((field $index contextPath) + '/task/s/index')
     let q = {
         courseid: $c.course_id
@@ -35,7 +36,7 @@ export def report [s, c, index] {
         pEnc: (field $t pEnc)
     }
     if $ids.cpi != (key $c.cpi) or $ids.courseid != (key $c.course_id) or $ids.clazzid != (key $c.class_id) or ($ids.pEnc | is-empty) {
-        error make {msg: 'CX_PARSE_ERROR 任务点课程上下文不一致'}
+        errors raise 'CX_PARSE_ERROR 任务点课程上下文不一致'
     }
     let endpoint = net absolute $t.url ((field $t contextPath) + '/task/s/progress/detail')
     generate {|state|
@@ -45,12 +46,12 @@ export def report [s, c, index] {
         let d = $r.body | from json | get data
         if $i == 1 and ($d.pageInfo.totalResult | into int) == 0 and ($d.results | is-empty) { return {} }
         if ($d.pageInfo.currentPageNo | into int) != $i or ($d.pageInfo.totalPage | into int) > 500 {
-            error make {msg: 'CX_PARSE_ERROR 任务点分页异常'}
+            errors raise 'CX_PARSE_ERROR 任务点分页异常'
         }
         let jobs = $d.results | each --flatten {|g|
             $g.list | each {|j|
                 let ch = key $g.id
-                if (key $j.chapterId?) not-in [null $ch] { error make {msg: 'CX_PARSE_ERROR 任务点章节不一致'} }
+                if (key $j.chapterId?) not-in [null $ch] { errors raise 'CX_PARSE_ERROR 任务点章节不一致' }
                 {chapter_id: $ch root_id: (key $g.rootId?) chapter: $g.label? job_id: (key $j.jobId?)
                  attachment_id: (key $j.attachmentId?) name: $j.name? type: $j.type? completed: (flag $j.status?)
                  status: $j.status? completed_at: $j.completeTime?}
@@ -59,7 +60,7 @@ export def report [s, c, index] {
         let total = $state.count + ($jobs | length)
         if $i >= ($d.pageInfo.totalPage | into int) {
             if $d.pageInfo.totalResult? != null and $total != ($d.pageInfo.totalResult | into int) {
-                error make {msg: 'CX_PARSE_ERROR 任务点条数不一致'}
+                errors raise 'CX_PARSE_ERROR 任务点条数不一致'
             }
             {out: $jobs}
         } else {

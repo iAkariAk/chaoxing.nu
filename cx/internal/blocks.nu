@@ -1,4 +1,5 @@
 use net.nu
+use errors.nu
 
 # rich_html 已由 query web 规范化。只转换正文容器，不解析整张页面中的脚本。
 # 给文本节点加临时边界，避免 from xml 吞掉相邻行内元素之间的空格。
@@ -14,7 +15,7 @@ def tree [rich] {
     try {
         ('<section>' + $html + '</section>') | str replace -ar '>([^<]+)<' '>~$1~<' | from xml
     } catch {
-        error make {msg: 'CX_PARSE_ERROR 无法解析卡片正文结构'}
+        errors raise 'CX_PARSE_ERROR 无法解析卡片正文结构'
     }
 }
 

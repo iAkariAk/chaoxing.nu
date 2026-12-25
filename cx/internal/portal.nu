@@ -1,6 +1,7 @@
 use net.nu
 use study.nu
 use temporal.nu
+use errors.nu
 
 const kb = 'https://kb.chaoxing.com'
 const circle = 'https://groupweb.chaoxing.com'
@@ -14,7 +15,7 @@ def parsed [r] {
     try {
         $r.body | from json
     } catch {
-        error make {msg: 'CX_PARSE_ERROR 数据接口没有返回 JSON'}
+        errors raise 'CX_PARSE_ERROR 数据接口没有返回 JSON'
     }
 }
 
@@ -25,7 +26,7 @@ def id [v] {
 }
 
 def result-list [value] {
-    if ($value | describe) !~ '^(list|table)' { error make {msg: 'CX_PARSE_ERROR 响应缺少预期列表'} }
+    if ($value | describe) !~ '^(list|table)' { errors raise 'CX_PARSE_ERROR 响应缺少预期列表' }
     $value
 }
 
@@ -148,7 +149,7 @@ export def drive [s, folder, opts] {
     let puid = script-value $h currentPuid
     let enc = script-value $h encstr
     if ($puid | is-empty) or $root == null or $enc == null or $prefix !~ '^([a-zA-Z0-9_-]+/)*$' {
-        error make {msg: 'CX_PARSE_ERROR 网盘缺少目录参数'}
+        errors raise 'CX_PARSE_ERROR 网盘缺少目录参数'
     }
     let default_parent = if $opts.favorites? == true and ($fav_root | is-not-empty) { $fav_root } else { $root }
     let base = net absolute $home.url $"/($prefix)opt/listres"
@@ -168,7 +169,7 @@ export def drive [s, folder, opts] {
 
 export def parse-quota [payload] {
     let data = $payload.data? | default $payload
-    if ($data | describe) !~ '^record' { error make {msg: 'CX_PARSE_ERROR 网盘容量响应格式异常'} }
+    if ($data | describe) !~ '^record' { errors raise 'CX_PARSE_ERROR 网盘容量响应格式异常' }
     let used_text = $data.usedTotalFileSizeFormatStr?
     let total_text = $data.maxCapacityFormatStr?
     let used = try {
@@ -196,7 +197,7 @@ export def drive-quota [s, opts] {
     let r = body $s (net absolute $pan '/pcuserpan/getCapacityInfo') {} $pan
     if $opts.raw or $opts.full { return (net output $r $opts.full) }
     let obj = parsed $r
-    if $obj.result? == false { error make {msg: 'CX_HTTP_ERROR 网盘容量不可用'} }
+    if $obj.result? == false { errors raise 'CX_HTTP_ERROR 网盘容量不可用' }
     parse-quota $obj
 }
 
@@ -206,7 +207,7 @@ export def groups [s, folder, opts] {
         let r = body $s $"($circle)/pc/($path)" {folderId: $folder} $ref
         if $opts.raw or $opts.full { net output $r $opts.full } else {
             let obj = parsed $r
-            if $obj.status? in [false 0 '0'] { error make {msg: 'CX_HTTP_ERROR 小组列表不可用'} }
+            if $obj.status? in [false 0 '0'] { errors raise 'CX_HTTP_ERROR 小组列表不可用' }
             result-list $obj.data? | each {|x|
                 {kind: (if $path =~ 'Folder' { 'folder' } else { 'group' })
                  name: ($x.name? | default $x.folderName? | default $x.groupName?)

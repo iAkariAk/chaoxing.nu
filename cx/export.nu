@@ -1,4 +1,5 @@
 use internal/privacy.nu
+use internal/errors.nu
 use course_catalog.nu
 use chapter_content.nu
 use resources.nu safe-name
@@ -10,13 +11,19 @@ def safe-segment [raw: string, fallback: string] {
     if ($clean | is-empty) or $clean in ['.' '..' '_'] { $fallback } else { $clean }
 }
 
-def format-ext [format: string] {
+def format-ext [format: string, span?: record<start: int, end: int>, --unsafe] {
     match $format {
         markdown => 'md'
         html => 'html'
         text => 'txt'
         structured => 'json'
-        _ => { error make {msg: '不支持的导出格式'} }
+        _ => {
+            errors raise '不支持的导出格式' --unsafe=$unsafe --labels [
+                (
+                    errors label '可选 markdown、html、text 或 structured' $span
+                )
+            ]
+        }
     }
 }
 
@@ -65,16 +72,18 @@ def chapter-path [chapter, index, all_chapters, ext] {
 }
 
 # 限制导出路径在目标目录内。
-def resolve-dest [root: path, rel: string] {
+def resolve-dest [root: path, rel: string, output_span?: record<start: int, end: int>] {
     if $rel =~ '^[a-zA-Z]:|^[/\\]' or ($rel | split row '/' | any {|p| $p in ['' '.' '..'] }) {
-        error make {msg: 'CX_UNSUPPORTED 导出路径不安全'}
+        errors raise 'CX_UNSUPPORTED 导出路径不安全'
     }
     let base = $root | path expand
     let parts = $rel | split row '/'
     let target = [$base ...$parts] | path join | path expand
     let prefix = if ($base | str ends-with (char path_sep)) { $base } else { $base + (char path_sep) }
     if $target != $base and not ($target | str starts-with $prefix) {
-        error make {msg: 'CX_UNSUPPORTED 导出路径超出目标目录'}
+        errors raise 'CX_UNSUPPORTED 导出路径超出目标目录' --labels [
+            (errors label '请检查输出目录路径' $output_span)
+        ]
     }
     $target
 }
@@ -91,6 +100,7 @@ def export-chapter [
     timeout
     debug
     redact
+    output_span?: record<start: int, end: int>
 ] {
     let ext = format-ext $format
     let rel = chapter-path $ch $index $chapters $ext
@@ -119,9 +129,11 @@ def export-chapter [
         | compact --empty
     )
     if $output == null { return $record }
-    let dest = resolve-dest $output $rel
+    let dest = resolve-dest $output $rel $output_span
     if ($dest | path exists) and not $force {
-        error make {msg: 'CX_UNSUPPORTED 目标文件已存在，请加 --force 覆盖'}
+        errors raise 'CX_UNSUPPORTED 目标文件已存在，请加 --force 覆盖' --labels [
+            (errors label '输出目录中已存在同名文件' $output_span)
+        ] --hint '添加 --force 可覆盖已有文件'
     }
     mkdir ($dest | path dirname)
     let payload = if $format == 'structured' {
@@ -151,16 +163,18 @@ export def "course export" [
     record -> table<path: string, format: string, cards_count: int>
     table -> table<path: string, format: string, cards_count: int>
 ] {
-    $in | check-export-format $format | privacy stream --per-row --collect=$collect $redact $session false true {
+    let format_span = (metadata $format).span
+    let output_span = if $session == null and $output != null { (metadata $output).span }
+    $in | check-export-format $format $format_span --unsafe=($session != null) | privacy stream --per-row --collect=$collect $redact $session false true {
         let course = $in
         let chapters = $course | course_catalog course chapters --quick --session $session --timeout $timeout --debug=$debug
         $chapters | enumerate | each {|pair|
-            export-chapter $course $pair.item $pair.index $chapters $format $output $force $session $timeout $debug $redact
+            export-chapter $course $pair.item $pair.index $chapters $format $output $force $session $timeout $debug $redact $output_span
         }
     }
 }
 
-def check-export-format [format] {
-    let _ = format-ext $format
+def check-export-format [format, span?: record<start: int, end: int>, --unsafe] {
+    let _ = format-ext $format $span --unsafe=$unsafe
     $in
 }

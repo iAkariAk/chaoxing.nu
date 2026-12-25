@@ -2,6 +2,7 @@ use internal/workers.nu
 use courseware.nu ["chapter cards" extract]
 use internal/blocks.nu
 use internal/privacy.nu
+use internal/errors.nu
 
 # 按章节和卡片顺序读取正文。
 #
@@ -21,7 +22,8 @@ export def "chapter content" [
     record -> oneof<table, list<string>, record<cards: table<index: int, blocks: table<type: string, text: string, html: string, markdown: string>>>, string>
     table -> oneof<table, list<string>, record<cards: table<index: int, blocks: table<type: string, text: string, html: string, markdown: string>>>, string>
 ] {
-    $in | check-format $format | if $collect {
+    let format_span = (metadata $format).span
+    $in | check-format $format $format_span --unsafe=($session != null) | if $collect {
         let result = $in | sections | workers map --bulk { read-section $in.pages $format $redact $session $timeout $debug }
         if ($result | length) == 1 { $result.0 } else { $result }
     } else {
@@ -29,8 +31,14 @@ export def "chapter content" [
     }
 }
 
-def check-format [format] {
-    if $format not-in [structured text html markdown json] { error make {msg: '不支持的正文格式'} }
+def check-format [format, span?: record<start: int, end: int>, --unsafe] {
+    if $format not-in [structured text html markdown json] {
+        errors raise '不支持的正文格式' --unsafe=$unsafe --labels [
+            (
+                errors label '可选 structured、text、html、markdown 或 json' $span
+            )
+        ]
+    }
     $in
 }
 
@@ -40,7 +48,9 @@ def sections [] {
         if $row == null {
             if ($state.pages | is-not-empty) { {out: $state} } else { {} }
         } else if 'attachments' in $row or 'rich_html' in $row {
-            if $state.mode == 'chapter' { error make {msg: '不能混合章节和卡片记录'} }
+            if $state.mode == 'chapter' {
+                errors raise '不能混合章节和卡片记录' --hint '请分开传入章节记录或已解析的卡片记录'
+            }
             let cid = $row.course_id?
             let clz = $row.class_id?
             let chid = $row.chapter_id?
@@ -56,14 +66,16 @@ def sections [] {
                 if ($state.pages | is-empty) { {next: $group} } else { {out: $state next: $group} }
             }
         } else {
-            if $state.mode == 'card' { error make {msg: '不能混合章节和卡片记录'} }
+            if $state.mode == 'card' {
+                errors raise '不能混合章节和卡片记录' --hint '请分开传入章节记录或已解析的卡片记录'
+            }
             {out: {pages: [$row]} next: {mode: chapter pages: []}}
         }
     } {mode: none pages: []}
 }
 
 def read-section [source, format, redact, session, timeout, debug] {
-    if $format not-in [structured text html markdown json] { error make {msg: '不支持的正文格式'} }
+    if $format not-in [structured text html markdown json] { errors raise '不支持的正文格式' }
     let rows = if ($source | describe) =~ '^record' { [$source] } else { $source }
     if ($rows | is-empty) {
         return (render {
@@ -72,7 +84,9 @@ def read-section [source, format, redact, session, timeout, debug] {
     }
     let first = $rows.0
     let loaded = 'attachments' in $first or 'rich_html' in $first
-    if not $loaded and ($first.chapter_id? | is-empty) { error make {msg: '请提供章节或卡片记录'} }
+    if not $loaded and ($first.chapter_id? | is-empty) {
+        errors raise '请提供章节或卡片记录' --hint '请传入含 chapter_id 的章节记录，或含 attachments/rich_html 的卡片记录'
+    }
     let data = $rows | privacy output --preserve $redact $session false (not $loaded) {
         let pages = if $loaded {
             if ($rows | all {|r| $r.card_index? != null}) { $rows | sort-by card_index } else { $rows }

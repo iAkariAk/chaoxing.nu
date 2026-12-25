@@ -2,6 +2,7 @@ use internal/workers.nu
 use internal/detail.nu
 use internal/privacy.nu
 use internal/net.nu
+use internal/errors.nu
 use course_catalog.nu
 use internal/assessments.nu
 use internal/feeds.nu
@@ -34,9 +35,7 @@ def locate [s, input, name, pattern] {
         } | url build-query
         return $"($net.study)/mooc2/work/list?($query)"
     }
-    error make {
-        msg: $"CX_UNSUPPORTED 未找到($name)静态入口，请用 --url 传入浏览器中的实际列表页或 iframe 地址"
-    }
+    errors raise $"CX_UNSUPPORTED 未找到($name)静态入口，请用 --url 传入浏览器中的实际列表页或 iframe 地址"
 }
 
 # 入口由 session.endpoints 覆盖，动态页面可直接传 --url 指定其列表请求。
@@ -64,7 +63,7 @@ def date-field [value] {
 
 def rows [value] {
     if ($value | describe) =~ '^(list|table)' { return $value }
-    if ($value | describe) !~ '^record' { error make {msg: 'CX_PARSE_ERROR JSON 中缺少列表'} }
+    if ($value | describe) !~ '^record' { errors raise 'CX_PARSE_ERROR JSON 中缺少列表' }
     for key in [
         list
         rows
@@ -77,7 +76,7 @@ def rows [value] {
         let nested = $value | get -o $key
         if $nested != null { return (rows $nested) }
     }
-    error make {msg: 'CX_PARSE_ERROR 未识别 JSON 列表'}
+    errors raise 'CX_PARSE_ERROR 未识别 JSON 列表'
 }
 
 def absolute [base, link] {
@@ -125,7 +124,7 @@ def parse-list [kind, data, base, course_id] {
     }
     if $kind in [notes notices notebooks] and not $markup { return (feeds decode $kind $payload) }
     if $markup and $kind in [notes notices] and $payload =~ 'noticeMain|subNav_folderIcon|createNote' {
-        error make {msg: 'CX_PARSE_ERROR 这是导航页，请传入 JSON 列表响应'}
+        errors raise 'CX_PARSE_ERROR 这是导航页，请传入 JSON 列表响应'
     }
     if $markup {
         # 动态入口包含菜单和弹窗，不能交给通用 li / tr 解析器。
@@ -137,9 +136,7 @@ def parse-list [kind, data, base, course_id] {
             _ => { false }
         }
         if $shell {
-            error make {
-                msg: $"CX_UNSUPPORTED ($kind) 入口只返回导航框架，请通过 --url 指定实际列表接口"
-            }
+            errors raise $"CX_UNSUPPORTED ($kind) 入口只返回导航框架，请通过 --url 指定实际列表接口"
         }
     }
     if $markup and $kind == 'homework' and $payload =~ 'bottomList|task-list|<li[^>]+data="[^"]*workId=' {
@@ -198,7 +195,7 @@ def listing [s, input, url, name, pattern, kind, opts] {
     let course = if ($input | describe) =~ '^record' { $input } else { {} }
     let endpoints = $routes | merge ($s.endpoints? | default {})
     let default_route = $url == null and ($input | describe) != 'string' and $kind not-in ($s.endpoints? | default {} | columns)
-    if $opts.page < 1 or $opts.page > 500 { error make {msg: '页码需为 1 到 500'} }
+    errors check-page $opts.page $opts.page_span?
     if $default_route {
         if $kind == 'messages' and $input == null { return (im fetch $s $opts) }
         if $kind == 'favorites' {
@@ -210,7 +207,7 @@ def listing [s, input, url, name, pattern, kind, opts] {
         if $kind == 'exams' and $course.course_id? != null {
             let res = study module-page $s $course ks
             if $opts.raw or $opts.full { return (net output $res $opts.full) }
-            if $res.body !~ 'bottomList|null-data' { error make {msg: 'CX_PARSE_ERROR 无法识别课程考试列表'} }
+            if $res.body !~ 'bottomList|null-data' { errors raise 'CX_PARSE_ERROR 无法识别课程考试列表' }
             return (assessments course-exams $res.body $course)
         }
         if $kind == 'schedule' { return (portal schedule $s $opts) }
@@ -248,7 +245,7 @@ def listing [s, input, url, name, pattern, kind, opts] {
         let page = $course | course_catalog course --session $s --full
         let detail = net parse-page details $page.body
         let endpoint = $detail.links | where href =~ '/work/list' | get -o 0.href
-        if $endpoint == null or ($detail.work_enc? | is-empty) { error make {msg: 'CX_UNSUPPORTED 课程主页未提供作业入口'} }
+        if $endpoint == null or ($detail.work_enc? | is-empty) { errors raise 'CX_UNSUPPORTED 课程主页未提供作业入口' }
         let args = {
             courseId: $course.course_id
             classId: $course.class_id
@@ -276,13 +273,11 @@ def listing [s, input, url, name, pattern, kind, opts] {
         $endpoints | get -o $kind
     }
     if ($link | is-empty) {
-        error make {
-            msg: $"CX_UNSUPPORTED 请提供($name)页面 --url 或设置 session.endpoints.($kind)"
-        }
+        errors raise $"CX_UNSUPPORTED 请提供($name)页面 --url 或设置 session.endpoints.($kind)"
     }
     net paginate $s $link ($course.url? | default $"($net.portal)/") $opts.page $opts.all false {|res|
         if $opts.raw or $opts.full { net output $res $opts.full } else { parse-list $kind $res.body $res.url $course.course_id? }
-    }
+    } --page-span $opts.page_span?
 }
 
 # 查看个人资料。
@@ -317,6 +312,7 @@ export def "parse detail" [
     record -> record
     table -> table
 ] {
+    let kind_span = (metadata $kind).span
     if $kind not-in [
         exam
         note
@@ -326,7 +322,13 @@ export def "parse detail" [
         favorite
         message
         drive
-    ] { error make {msg: 'CX_UNSUPPORTED 未知详情类型'} }
+    ] {
+        errors raise 'CX_UNSUPPORTED 未知详情类型' --labels [
+            (
+                errors label '可选 exam、note、notice、discussion、group、favorite、message 或 drive' $kind_span
+            )
+        ]
+    }
     $in | privacy output $redact null false false {
         let value = $in
         if ($value | describe) =~ '^record' and 'body' in $value and 'status' in $value and 'url' in $value {
@@ -341,7 +343,9 @@ def detail-input [url] {
 
 def details [kind, s, input, url, raw, full] {
     let u = $url | default $input.url?
-    if ($u | is-empty) { error make {msg: 'CX_UNSUPPORTED 需要记录中的详情链接或 --url'} }
+    if ($u | is-empty) {
+        errors raise 'CX_UNSUPPORTED 需要记录中的详情链接或 --url' --hint '请从管道传入含 url 的记录，或使用 --url 指定详情地址'
+    }
     let r = net fetch $s $u $"($net.study)/"
     if $raw or $full { return (net output $r $full) }
     let decoded = detail decode $kind $r.body $r.url
@@ -373,9 +377,10 @@ export def homework [
     record -> oneof<table, record, string, list<string>>
     string -> oneof<table, record, string, list<string>>
 ] {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
-        listing (net options $session $timeout $debug) $input $url 作业 '/work/list' homework {raw: $raw full: $full page: $page all: $all quick: $quick}
+        listing (net options $session $timeout $debug) $input $url 作业 '/work/list' homework {raw: $raw full: $full page: $page all: $all quick: $quick page_span: $page_span}
     }
 }
 
@@ -414,9 +419,10 @@ export def exams [
     record -> oneof<table, record, string, list<string>>
     string -> oneof<table, record, string, list<string>>
 ] {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
-        listing (net options $session $timeout $debug) $input $url 考试 'exam-list|/exam/list' exams {raw: $raw full: $full page: $page all: $all}
+        listing (net options $session $timeout $debug) $input $url 考试 'exam-list|/exam/list' exams {raw: $raw full: $full page: $page all: $all page_span: $page_span}
     }
 }
 
@@ -454,9 +460,10 @@ export def notices [
     record -> oneof<table, record, string, list<string>>
     string -> oneof<table, record, string, list<string>>
 ] {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
-        listing (net options $session $timeout $debug) $input $url 通知 '/notice/|/announcement/' notices {raw: $raw full: $full page: $page all: $all}
+        listing (net options $session $timeout $debug) $input $url 通知 '/notice/|/announcement/' notices {raw: $raw full: $full page: $page all: $all page_span: $page_span}
     }
 }
 
@@ -494,9 +501,10 @@ export def discussions [
     record -> oneof<table, record, string, list<string>>
     string -> oneof<table, record, string, list<string>>
 ] {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
-        listing (net options $session $timeout $debug) $input $url 讨论 '/bbs/|/discussion/' discussions {raw: $raw full: $full page: $page all: $all}
+        listing (net options $session $timeout $debug) $input $url 讨论 '/bbs/|/discussion/' discussions {raw: $raw full: $full page: $page all: $all page_span: $page_span}
     }
 }
 
@@ -535,9 +543,10 @@ export def grades [
     record -> oneof<table, record, string, list<string>>
     string -> oneof<table, record, string, list<string>>
 ] {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
-        listing (net options $session $timeout $debug) $input $url 成绩 '/grade/|/score/' grades {raw: $raw full: $full page: $page all: $all summary: $summary}
+        listing (net options $session $timeout $debug) $input $url 成绩 '/grade/|/score/' grades {raw: $raw full: $full page: $page all: $all summary: $summary page_span: $page_span}
     }
 }
 
@@ -576,9 +585,10 @@ export def schedule [
     record -> oneof<table, record, string, list<string>>
     string -> oneof<table, record, string, list<string>>
 ] {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
-        listing (net options $session $timeout $debug) $input $url 课表 '/schedule/|/timetable/' schedule {raw: $raw full: $full page: $page all: $all week: $week}
+        listing (net options $session $timeout $debug) $input $url 课表 '/schedule/|/timetable/' schedule {raw: $raw full: $full page: $page all: $all week: $week page_span: $page_span}
     }
 }
 
@@ -616,9 +626,10 @@ export def activities [
     record -> oneof<table, record, string, list<string>>
     string -> oneof<table, record, string, list<string>>
 ] {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
-        listing (net options $session $timeout $debug) $input $url 活动 '/activity/|/activities/' activities {raw: $raw full: $full page: $page all: $all}
+        listing (net options $session $timeout $debug) $input $url 活动 '/activity/|/activities/' activities {raw: $raw full: $full page: $page all: $all page_span: $page_span}
     }
 }
 
@@ -657,9 +668,10 @@ export def drive [
     record -> oneof<table, record, string, list<string>>
     string -> oneof<table, record, string, list<string>>
 ] {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
-        listing (net options $session $timeout $debug) $input $url 网盘 'none' drive {raw: $raw full: $full page: $page all: $all folder: $folder}
+        listing (net options $session $timeout $debug) $input $url 网盘 'none' drive {raw: $raw full: $full page: $page all: $all folder: $folder page_span: $page_span}
     }
 }
 
@@ -700,10 +712,15 @@ export def notes [
     record -> oneof<table, record, string, list<string>>
     string -> oneof<table, record, string, list<string>>
 ] {
+    let safe = $session == null
+    let page_span = if $safe { (metadata $page).span }
+    let recursive_span = if $safe and $recursive { (metadata $recursive).span }
+    let raw_span = if $safe and $raw { (metadata $raw).span }
+    let full_span = if $safe and $full { (metadata $full).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
         let s = net options $session $timeout $debug
-        let opts = {raw: $raw full: $full page: $page all: $all only_notes: $only_notes}
+        let opts = {raw: $raw full: $full page: $page all: $all only_notes: $only_notes page_span: $page_span recursive_span: $recursive_span raw_span: $raw_span full_span: $full_span}
         if $url != null or ($input | describe) == 'string' or $s.endpoints?.notes? != null {
             return (listing $s $input $url 笔记 'none' notes $opts)
         }
@@ -727,9 +744,10 @@ export def notebooks [
     --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> oneof<table, list<string>> {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let s = net options $session $timeout $debug
-        feeds fetch-list $s notebooks $notebook {raw: $raw full: $full page: $page all: $all}
+        feeds fetch-list $s notebooks $notebook {raw: $raw full: $full page: $page all: $all page_span: $page_span}
     }
 }
 
@@ -768,9 +786,10 @@ export def favorites [
     record -> oneof<table, record, string, list<string>>
     string -> oneof<table, record, string, list<string>>
 ] {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
-        listing (net options $session $timeout $debug) $input $url 收藏 'none' favorites {raw: $raw full: $full page: $page all: $all folder: $folder}
+        listing (net options $session $timeout $debug) $input $url 收藏 'none' favorites {raw: $raw full: $full page: $page all: $all folder: $folder page_span: $page_span}
     }
 }
 
@@ -808,9 +827,10 @@ export def messages [
     record -> oneof<table, record, string, list<string>>
     string -> oneof<table, record, string, list<string>>
 ] {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
-        listing (net options $session $timeout $debug) $input $url 消息 'none' messages {raw: $raw full: $full page: $page all: $all}
+        listing (net options $session $timeout $debug) $input $url 消息 'none' messages {raw: $raw full: $full page: $page all: $all page_span: $page_span}
     }
 }
 
@@ -849,9 +869,10 @@ export def groups [
     record -> oneof<table, record, string, list<string>>
     string -> oneof<table, record, string, list<string>>
 ] {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
-        listing (net options $session $timeout $debug) $input $url 小组 'none' groups {raw: $raw full: $full page: $page all: $all folder: $folder}
+        listing (net options $session $timeout $debug) $input $url 小组 'none' groups {raw: $raw full: $full page: $page all: $all folder: $folder page_span: $page_span}
     }
 }
 
@@ -892,11 +913,34 @@ export def "homework detail" [
     table -> oneof<table, list<string>>
 ] {
     let input = $in
-    if $format not-in [structured markdown] { error make {msg: '作业详情格式仅支持 structured 和 markdown'} }
-    if $format == markdown and ($raw or $full) { error make {msg: 'Markdown 格式不能与 --raw 或 --full 一起使用'} }
+    let format_span = (metadata $format).span
+    let raw_span = if $raw { (metadata $raw).span }
+    let full_span = if $full { (metadata $full).span }
+    let unsafe = $session != null
+    if $format not-in [structured markdown] {
+        errors raise '作业详情格式仅支持 structured 和 markdown' --unsafe=$unsafe --labels [
+            (errors label '仅支持 structured 或 markdown' $format_span)
+        ]
+    }
+    if $format == markdown and ($raw or $full) {
+        let labels = [
+            (
+                errors label 'Markdown 需要解析后的结构化结果' $format_span
+            )
+            (
+                if $raw { errors label '不能与 --format markdown 同时使用' $raw_span }
+            )
+            (
+                if $full { errors label '不能与 --format markdown 同时使用' $full_span }
+            )
+        ]
+        errors raise 'Markdown 格式不能与 --raw 或 --full 一起使用' --unsafe=$unsafe --labels $labels
+    }
     let fetch_one = {|row|
         let target = $url | default $row.url?
-        if ($target | is-empty) { error make {msg: 'CX_UNSUPPORTED 需要作业记录中的详情链接或 --url'} }
+        if ($target | is-empty) {
+            errors raise 'CX_UNSUPPORTED 需要作业记录中的详情链接或 --url' --hint '请从管道传入含 url 的作业记录，或使用 --url 指定详情地址'
+        }
         let res = net fetch (net options $session $timeout $debug) $target $"($net.study)/"
         if $raw or $full { return (net output $res $full) }
         assessments homework-detail $res.body $res.url

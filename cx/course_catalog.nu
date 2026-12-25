@@ -3,6 +3,7 @@ use internal/privacy.nu
 use internal/net.nu
 use internal/jobs.nu
 use internal/temporal.nu
+use internal/errors.nu
 
 export def context [url: string] {
     let u = $url | str replace -a '&amp;' '&' | url parse
@@ -43,9 +44,7 @@ export def home [c] {
 
 export def params [c] {
     if ($c.course_id? | is-empty) or ($c.class_id? | is-empty) {
-        error make {
-            msg: '缺少 course_id 或 class_id，请传入课程记录或使用 cx course 解析课程主页'
-        }
+        errors raise '缺少 course_id 或 class_id，请传入课程记录或使用 cx course 解析课程主页' --hint '例如：cx courses | first | ...'
     }
     {
         courseid: $c.course_id
@@ -169,6 +168,7 @@ export def courses [
     --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> oneof<table, string, record, list<string>> {
+    let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let s = net options $session $timeout $debug
         let root = $net.portal
@@ -180,10 +180,10 @@ export def courses [
         let targets = if $folder == '0' { $links } else { $links | first 1 }
         let ref = $"($root)/visit/interaction"
         if $raw or $full {
-            return (net paginate $s $targets $ref $page $all true {|res| net output $res $full })
+            return (net paginate $s $targets $ref $page $all true {|res| net output $res $full } --page-span $page_span)
         }
         # 仅在消费第一条课程时请求教学班元数据。
-        net paginate $s $targets $ref $page $all true {|res| parse-courses $res.html $res.url }
+        net paginate $s $targets $ref $page $all true {|res| parse-courses $res.html $res.url } --page-span $page_span
         | generate {|row cache|
             let extra = if $cache == false {
                 try { class-index $s } catch {|e|
@@ -228,7 +228,7 @@ export def module-page [s, c, mode] {
         | where $it =~ $path
         | get -o 0
     )
-    if ($url | is-empty) { error make {msg: 'CX_UNSUPPORTED 课程未提供此入口'} }
+    if ($url | is-empty) { errors raise 'CX_UNSUPPORTED 课程未提供此入口' }
     let args = {
         courseid: $c.course_id
         clazzid: $c.class_id
@@ -298,7 +298,7 @@ export def "course chapters" [
                 jobs attach $groups $report
             } catch {|e|
                 net check-fatal $e.msg
-                if $require_tasks { error make {msg: $e.msg} }
+                if $require_tasks { errors raise $e.msg }
                 if $s.debug { print -e '[cx] 任务统计不可用，保留章节目录' }
                 $groups
             }

@@ -2,6 +2,7 @@ use net.nu
 use ../course_catalog.nu
 use assessments.nu
 use temporal.nu
+use errors.nu
 
 def field [h, key] {
     $h | query web -q $"input#($key)" -a value | get -o 0 | default ''
@@ -25,7 +26,7 @@ def stat [s, page, path, args] {
         ut: (field $h enc-ut)
         pEnc: (field $h pEnc)
     }
-    if ($ids.courseid | is-empty) or ($ids.clazzid | is-empty) { error make {msg: 'CX_UNSUPPORTED 未找到学习记录参数'} }
+    if ($ids.courseid | is-empty) or ($ids.clazzid | is-empty) { errors raise 'CX_UNSUPPORTED 未找到学习记录参数' }
     net fetch $s (net query $base ($ids | merge $args)) $page.url --xhr
 }
 
@@ -80,11 +81,11 @@ export def grades [s, c, opts] {
     }
     let page = stat $s $index '/work-stastics/stu-index' {}
     let person = field $page.body enc-cpi
-    if $person != ($c.cpi | into string) { error make {msg: 'CX_PARSE_ERROR 课程上下文不一致'} }
+    if $person != ($c.cpi | into string) { errors raise 'CX_PARSE_ERROR 课程上下文不一致' }
     net pages $opts null {|i token|
         let res = stat $s $page '/work-stastics/stu-works' {personId: $person page: $i pageSize: 16}
         let data = $res.body | from json
-        if ($data.data? | describe) !~ '^(list|table)' { error make {msg: 'CX_PARSE_ERROR 作业统计响应缺少记录'} }
+        if ($data.data? | describe) !~ '^(list|table)' { errors raise 'CX_PARSE_ERROR 作业统计响应缺少记录' }
         let current = if $opts.full or $opts.raw { net output $res $opts.full } else {
             $data.data | each {|r| grade-row $r | merge {course_id: $c.course_id course_name: $c.name?} }
         }

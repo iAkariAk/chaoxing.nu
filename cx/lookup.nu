@@ -3,10 +3,15 @@ use courseware.nu
 use chapter_content.nu
 use pages.nu
 use internal/privacy.nu
+use internal/errors.nu
 
-def keyword [value: string] {
+def keyword [value: string, span?: record<start: int, end: int>, --unsafe] {
     let q = $value | str trim | str lowercase
-    if $q == '' { error make {msg: 'CX_UNSUPPORTED 搜索词不能为空'} }
+    if $q == '' {
+        errors raise 'CX_UNSUPPORTED 搜索词不能为空' --unsafe=$unsafe --labels [
+            (errors label '请输入非空搜索关键词' $span)
+        ]
+    }
     $q
 }
 
@@ -55,8 +60,17 @@ export def search [
     --collect # 收集全部命中记录
     --redact # 匹配后等长遮盖个人信息
 ]: nothing -> table<search_source: string, matched_fields: list<string>> {
-    let q = keyword $query
-    if $only not-in [all courses homework notes notices] { error make {msg: 'CX_UNSUPPORTED 未知搜索来源'} }
+    let query_span = (metadata $query).span
+    let only_span = (metadata $only).span
+    let unsafe = $session != null
+    let q = keyword $query $query_span --unsafe=$unsafe
+    if $only not-in [all courses homework notes notices] {
+        errors raise 'CX_UNSUPPORTED 未知搜索来源' --unsafe=$unsafe --labels [
+            (
+                errors label '可选 all、courses、homework、notes 或 notices' $only_span
+            )
+        ]
+    }
     privacy stream --collect=$collect $redact $session false true {
         let scopes = if $only == 'all' { [courses homework notes notices] } else { [$only] }
         $scopes | each --flatten {|scope|
@@ -85,8 +99,15 @@ export def "course search" [
     record -> table<search_source: string, matched_fields: list<string>>
     table -> table<search_source: string, matched_fields: list<string>>
 ] {
-    let q = keyword $query
-    if $only not-in [all chapters materials] { error make {msg: 'CX_UNSUPPORTED 未知课程搜索范围'} }
+    let query_span = (metadata $query).span
+    let only_span = (metadata $only).span
+    let unsafe = $session != null
+    let q = keyword $query $query_span --unsafe=$unsafe
+    if $only not-in [all chapters materials] {
+        errors raise 'CX_UNSUPPORTED 未知课程搜索范围' --unsafe=$unsafe --labels [
+            (errors label '可选 all、chapters 或 materials' $only_span)
+        ]
+    }
     $in | privacy stream --per-row --collect=$collect $redact $session false true {
         let c = $in
         let scopes = if $only == 'all' { [chapters materials] } else { [$only] }
