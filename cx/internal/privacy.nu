@@ -169,7 +169,45 @@ export def output [
     if $enabled { mask $result $session $person $online } else { $result }
 }
 
-# 单次请求也在第一次消费时才执行。内部命令保留原始结构，最外层统一整理和脱敏。
+# 单条输入直接返回业务结果，批量表或流输入逐条延迟处理。
+# --collect 仅收集批量流，不改变单条输入的返回类型。
+export def dispatch [
+    enabled
+    session
+    person
+    online
+    action: closure
+    --preserve
+    --collect
+    --flatten
+] {
+    if $env.CX_INTERNAL_OUTPUT? == true {
+        if $flatten {
+            $in | each --flatten {|item| $item | do $action }
+        } else {
+            $in | each {|item| $item | do $action }
+        }
+    } else if $collect {
+        let input = $in
+        if ($input | describe) =~ '^(list|table)' {
+            $input | output --preserve=$preserve $enabled $session $person $online {
+                $in | workers map --bulk $action
+            }
+        } else {
+            $input | output --preserve=$preserve $enabled $session $person $online $action
+        }
+    } else if $flatten {
+        $in | each --flatten {|item|
+            $item | output --preserve=$preserve $enabled $session $person $online $action
+        }
+    } else {
+        $in | each {|item|
+            $item | output --preserve=$preserve $enabled $session $person $online $action
+        }
+    }
+}
+
+# 分页、遍历与多请求流在第一次消费时才执行。内部命令保留原始结构，最外层统一整理和脱敏。
 export def stream [
     enabled
     session

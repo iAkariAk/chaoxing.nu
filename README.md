@@ -1,7 +1,7 @@
 # Chaoxing.nu
 
 非官方学习通cli客户端，由Nushell实现。
-把课程、章节、作业、考试、签到、课表、消息、网盘和笔记结构化解析，并流式返回。
+把课程、章节、作业、考试、签到、课表、消息、网盘和笔记结构化解析，按语义返回记录、表或延迟流。
 
 在 Nushell `0.118.0` 上验证，全部命令的详细参数与示例可直接用 `help cx <命令>` 查看。
 
@@ -14,7 +14,7 @@
 use cx
 cx doctor                                                   # 检查本地依赖
 cx session login | cx load                                  # 扫码登录并加载到 $env.CX_SESSION
-cx whoami --redact | first                                  # 使用redact脱敏
+cx whoami --redact                                          # 使用redact脱敏
 cx courses --all | select -o name teacher semester | take 5 # 列出前五个课程的名称，教师，学期信息
 ```
 
@@ -25,7 +25,7 @@ cx courses --all | select -o name teacher semester | take 5 # 列出前五个课
 ```nu
 let c = cx courses | first
 $c | cx course chapters --quick
-$c | cx course chapters --quick | first | cx chapter content --format markdown | first
+$c | cx course chapters --quick | first | cx chapter content --format markdown --collect
 $c | cx course search "实验" --full-text | take 5
 $c | cx course export --format markdown -o ./out
 ```
@@ -35,11 +35,11 @@ $c | cx course export --format markdown -o ./out
 ```nu
 cx todo | where deadline? != null | sort-by deadline
 cx homework --all | where submitted? == false | select -o name status deadline remaining
-cx homework --all --quick | where status == 已完成 | first | cx homework detail --format markdown | first
-cx homework --all --quick | where status == 已完成 | first | cx homework detail --collect | cx extract wrong
+cx homework --all --quick | where status == 已完成 | first | cx homework detail --format markdown
+cx homework --all --quick | where status == 已完成 | first | cx homework detail | cx extract wrong
 
-$c | cx course assessment --collect
-$c | cx attendance summary --collect
+$c | cx course assessment
+$c | cx attendance summary
 $c | cx course chapters --quick | cx chapter quizzes
 ```
 
@@ -51,8 +51,8 @@ cx schedule next
 cx schedule | cx calendar export | save --raw lessons.ics
 cx todo | where deadline? != null | cx calendar export | save --raw todos.ics
 
-cx messages unread --collect
-cx drive quota --collect
+cx messages unread
+cx drive quota
 cx drive tree --max-depth 3
 cx drive search ".pdf" --kind file
 cx notebook tree
@@ -73,7 +73,7 @@ open --raw homework.html | cx parse homework
 
 ## 流式管道、并发与重试
 
-- **流优先**：远程查询默认返回 Nu 流，配合 `first` / `take` 命中即停；需要单条记录本身或完整表时加 `--collect`，继续翻页加 `--all`。
+- **返回类型与流式管道**：单对象与整体汇总直接返回记录或标量；分页列表、递归遍历与批量管道输入默认返回 Nu 流，配合 `first` / `take` 命中即停，需要完整表时加 `--collect`，继续翻页加 `--all`。
 - **并发控制**：`$env.CX_THREAD` 默认为 `3`（范围 `1`–`32`），仅作用于单条管道内的分批并发，设为 `1` 即严格串行。
 - **受控重试**：明确只读的 GET 在连接异常、`502/503/504` 或短 `Retry-After` 的 `429` 时有限重试（可通过 `CX_RETRY`、`CX_RETRY_DELAY` 调整，用 `cx config` 查看当前值）；`401/403`、POST 与默认 `cx api get` 不会自动重试。
 - **脱敏与诊断**：`--redact` 对姓名、学校、UID、PUID 做等长星号遮盖；`--debug` 输出状态码与耗时。

@@ -88,7 +88,7 @@ export def "chapter quizzes" [
     --index: int # 仅读取指定索引的卡片，从 0 开始
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     record -> table
@@ -118,7 +118,7 @@ export def "discussion replies" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> table
@@ -141,7 +141,7 @@ export def "discussion replies" [
             let detail_row = if ('replies' in $item) or ('replyList' in $item) {
                 $item
             } else if ($item.url? | is-not-empty) {
-                $item | pages discussion detail --session $session --debug=$debug --timeout $timeout --collect
+                $item | pages discussion detail --session $session --debug=$debug --timeout $timeout
             } else {
                 errors raise 'CX_UNSUPPORTED 讨论记录缺少 replies 或 url' --hint '请传入含 replies 或 url 的讨论记录，或使用 --url 指定地址'
             }
@@ -165,7 +165,7 @@ export def attendance [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> table
@@ -202,14 +202,13 @@ export def "attendance summary" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> table
     record -> table
     table -> table
 ] {
-    $in | privacy stream --collect=$collect $redact $session false true {
+    $in | privacy output $redact $session false true {
         let input = $in
         let rows = if ($input | describe) =~ '^(list|table)' and ($input | is-not-empty) and ('attendance_status' in ($input | first)) {
             $input | dedupe-attendance
@@ -237,7 +236,7 @@ export def "attendance summary" [
     }
 }
 
-# 读取课程成绩构成与公开权重。多门课程时，未提供成绩入口等单门失败以带 error 字段的记录返回。
+# 读取课程成绩构成与公开权重。单门课程直接返回记录（--raw/--full 返回两份原始响应序列）；多门课程时，未提供成绩入口等单门失败以带 error 字段的记录返回。
 @example '查看首门课程的成绩构成' 'cx courses | first | cx course assessment'
 export def "course assessment" [
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -245,37 +244,40 @@ export def "course assessment" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 批量输入时收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    nothing -> oneof<table, list<any>, record>
-    record -> oneof<table, list<any>, record>
+    nothing -> oneof<table, list<any>>
+    record -> oneof<record, table, list<string>>
     table -> oneof<table, list<any>>
 ] {
-    $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
-        let input = $in
+    let input = $in
+    if $input != null and ($input | describe) =~ '^record' {
+        return ($input | privacy output --preserve=($raw or $full) $redact $session false true {
+            let c = $in
+            let s = net options $session $timeout $debug
+            let res = study grades $s $c {summary: true page: 1 all: false raw: $raw full: $full}
+            if $raw or $full { $res } else { $res | upsert course_name $c.name? }
+        })
+    }
+    $input | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
+        let items = $in
         let s = net options $session $timeout $debug
-        let list = if $input == null {
+        let list = if $items == null {
             course_catalog courses --session $s
-        } else if ($input | describe) =~ '^record' {
-            [$input]
         } else {
-            $input
+            $items
         }
-        let single = $input != null and ($input | describe) =~ '^record'
         $list | workers map {
             let c = $in
-            let fetch = {
+            # 多门课程时单门失败不中断整条流，仅保留预定义错误类别。
+            try {
                 let res = study grades $s $c {summary: true page: 1 all: false raw: $raw full: $full}
                 if $raw or $full { $res } else { $res | upsert course_name $c.name? }
-            }
-            if $single { do $fetch } else {
-                # 多门课程时单门失败不中断整条流，仅保留预定义错误类别。
-                try { do $fetch } catch {|e|
-                    net check-fatal $e.msg
-                    let kind = $e.msg | parse -r '^(CX_[A-Z_]+)' | get -o 0.capture0 | default 'CX_UNAVAILABLE'
-                    {course_id: $c.course_id? class_id: $c.class_id? course_name: $c.name? error: $kind}
-                }
+            } catch {|e|
+                net check-fatal $e.msg
+                let kind = $e.msg | parse -r '^(CX_[A-Z_]+)' | get -o 0.capture0 | default 'CX_UNAVAILABLE'
+                {course_id: $c.course_id? class_id: $c.class_id? course_name: $c.name? error: $kind}
             }
         }
     }
@@ -296,21 +298,20 @@ def unread-count [v] {
     }
 }
 
-# 汇总公开会话列表中的未读消息数，不打开会话详情。
-@example '统计当前未读消息汇总' 'cx messages unread --collect'
+# 汇总全部公开会话列表中的未读消息数，不打开会话详情。
+@example '统计当前未读消息汇总' 'cx messages unread'
 export def "messages unread" [
     --url: string # 自定义消息列表地址
     --session: record # 本次使用的会话，默认使用已加载的会话
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    nothing -> oneof<table, record>
-    record -> oneof<table, record>
-    table -> oneof<table, record>
+    nothing -> record<conversations: int, unread_conversations: int, unread_total: int, by_type: table>
+    record -> record<conversations: int, unread_conversations: int, unread_total: int, by_type: table>
+    table -> record<conversations: int, unread_conversations: int, unread_total: int, by_type: table>
 ] {
-    $in | privacy stream --collect=$collect --preserve $redact $session false true {
+    $in | privacy output --preserve $redact $session false true {
         let input = $in
         let rows = if $input != null {
             if ($input | describe) =~ '^record' { [$input] } else { $input }

@@ -93,8 +93,8 @@ def "tui searchable-table" [
 
 def "cx profile" [] {
     [
-        {|| cx whoami | into record  }
-        {|| cx user profile | into record }
+        {|| cx whoami }
+        {|| cx user profile }
     ]
     | par-each { |f| do $f }
     | reduce --fold {} { |it, acc| $acc | merge $it}
@@ -116,7 +116,7 @@ def profile [] {
         (cx profile | tui split --sizes [6] --vertical [
             (tui label $banner --id banner)
             (tui split --sizes [16 1fr] [
-                (tui image --id avatar --title 头像 (cx api get --raw --collect $in.avatar))
+                (tui image --id avatar --title 头像 (cx api get --raw $in.avatar))
                 ($in | reject avatar | map-keys {|key|
                     match $key {
                         "name"         => "姓名"
@@ -146,7 +146,7 @@ def homework [] {
     tui tab "Homework" --id homework [
         (cx homework --all | tui split --sizes [60%] [
             (tui searchable-table --search-columns [course_name name] --table-columns [course_name name status deadline] --id current_homework --title 作业)
-            (tui preview -t --id current_homework_preview --from current_homework {|row| $row | cx homework detail --format markdown --collect | preview-markdown })
+            (tui preview -t --id current_homework_preview --from current_homework {|row| $row | cx homework detail --format markdown | preview-markdown })
         ])
     ]
 }
@@ -156,7 +156,7 @@ def course [] {
         (tui split --sizes [20% 20%] [
             (cx courses | tui table --columns [name] --id current_course --title "课程")
             (tui table --from current_course --columns [name] --title "课程章节" --id current_chapter {|row| $row | cx course chapters --quick })
-            (tui preview -t --id current_course_content_preview --from current_chapter --title "章节内容" {|chapter| $chapter | cx chapter content --format markdown | first | preview-markdown })
+            (tui preview -t --id current_course_content_preview --from current_chapter --title "章节内容" {|chapter| $chapter | cx chapter content --format markdown --collect | preview-markdown })
         ])
     ]
 }

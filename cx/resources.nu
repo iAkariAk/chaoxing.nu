@@ -15,16 +15,15 @@ export def "resource metadata" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    nothing -> oneof<table, list<string>, record, string>
-    record -> oneof<table, list<string>, record, string>
-    string -> oneof<table, list<string>, record, string>
+    nothing -> oneof<record, string>
+    record -> oneof<record, string>
+    string -> oneof<record, string>
 ] {
     let id_span = if $id != null { (metadata $id).span }
     let unsafe = $session != null
-    $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
+    $in | privacy output --preserve=($raw or $full) $redact $session false true {
         let input = $in
         let s = net options $session $timeout $debug
         let key = $id | default (if ($input | describe) == 'string' { $input } else { $input.object_id? })
@@ -106,7 +105,7 @@ export def "course resources" [
     --all # 读取后续所有分页
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     record -> table<kind: string, source: string>
@@ -170,13 +169,13 @@ def locations [s, row] {
 @example '获取首个资料文件的下载地址' 'cx courses | first | cx course materials | where kind != folder | first | cx download url'
 export def "download url" [
     --session: record # 本次使用的会话，默认使用已加载的会话
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集批量结果为完整列表，不改变单条输入返回类型
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    record -> oneof<list<string>, string>
+    record -> string
     table -> list<string>
 ] {
-    $in | privacy stream --collect=$collect --per-row $redact $session false true {
+    $in | privacy dispatch --collect=$collect $redact $session false true {
         let row = $in
         locations (net auth $session) $row | first
     }

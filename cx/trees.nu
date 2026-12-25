@@ -12,7 +12,7 @@ export def "drive tree" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> table {
     let depth_span = (metadata $max_depth).span
@@ -57,7 +57,7 @@ export def "drive search" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> table {
     let query_span = (metadata $query).span
@@ -98,7 +98,7 @@ export def "notebook tree" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> table {
     $in | privacy stream --collect=$collect $redact $session false true {
@@ -108,17 +108,16 @@ export def "notebook tree" [
 }
 
 # 读取云盘已用空间、总容量与使用比例。
-@example '查看云盘空间容量' 'cx drive quota --collect'
+@example '查看云盘空间容量' 'cx drive quota'
 export def "drive quota" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --raw # 返回未解析的响应正文
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
-]: nothing -> oneof<table, record, string> {
-    $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
+]: nothing -> oneof<record, string> {
+    $in | privacy output --preserve=($raw or $full) $redact $session false true {
         portal drive-quota (net options $session $timeout $debug) {raw: $raw full: $full}
     }
 }

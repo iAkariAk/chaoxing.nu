@@ -446,7 +446,7 @@ def display [r, format] {
 }
 
 def render-stream [format, redact] {
-    $in | append [] | each {|r|
+    $in | each {|r|
         let row = if $redact { privacy mask $r null false false } else { $r }
         display $row $format
     }
@@ -503,25 +503,25 @@ export def "extract wrong" [
 }
 
 # 将章节正文、作业或图文详情转换为Markdown。
-@example '逐条渲染已有内容' '$item | cx render markdown'
+@example '渲染单条内容为 Markdown' '$item | cx render markdown'
 export def "render markdown" [
     --redact # 渲染前等长遮盖个人信息
-]: [record -> list<string>, table -> list<string>] {
+]: [record -> string, table -> list<string>] {
     $in | render-stream markdown $redact
 }
 
 # 将章节正文、作业或图文详情转换为HTML。
-@example '逐条渲染已有内容' '$item | cx render html'
+@example '渲染单条内容为 HTML' '$item | cx render html'
 export def "render html" [
     --redact # 渲染前等长遮盖个人信息
-]: [record -> list<string>, table -> list<string>] {
+]: [record -> string, table -> list<string>] {
     $in | render-stream html $redact
 }
 
 # 将章节正文、作业或图文详情转换为纯文本。
-@example '逐条渲染已有内容' '$item | cx render text'
+@example '渲染单条内容为纯文本' '$item | cx render text'
 export def "render text" [
     --redact # 渲染前等长遮盖个人信息
-]: [record -> list<string>, table -> list<string>] {
+]: [record -> string, table -> list<string>] {
     $in | render-stream text $redact
 }

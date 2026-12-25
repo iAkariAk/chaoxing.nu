@@ -20,12 +20,11 @@ export def "api get" [
     --timeout: duration # 请求超时时间
     --xhr # 添加 XMLHttpRequest 请求头
     --retry # 允许对当前自定义 GET 请求执行有限重试
-    --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
-]: nothing -> oneof<list<any>, string, binary, record> {
+]: nothing -> oneof<string, binary, record> {
     let url_span = if $session == null { (metadata $url).span }
     let timeout_span = if $session == null and $timeout != null { (metadata $timeout).span }
-    $in | privacy stream --collect=$collect --preserve $redact $session false true {
+    $in | privacy output --preserve $redact $session false true {
         let s = net options $session $timeout $debug --timeout-span $timeout_span
         let r = net fetch $s (net query $url $query) ($referer | default $"($net.portal)/") --headers $headers --xhr=$xhr --inspect=$full --no-retry=(not $retry) --url-span $url_span
         net output $r $full
@@ -47,12 +46,11 @@ export def "api post" [
     --timeout: duration # 请求超时时间
     --xhr # 添加 XMLHttpRequest 请求头
     --json # 使用 JSON 格式发送请求
-    --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
-]: nothing -> oneof<list<any>, string, binary, record> {
+]: nothing -> oneof<string, binary, record> {
     let url_span = if $session == null { (metadata $url).span }
     let timeout_span = if $session == null and $timeout != null { (metadata $timeout).span }
-    $in | privacy stream --collect=$collect --preserve $redact $session false true {
+    $in | privacy output --preserve $redact $session false true {
         let s = net options $session $timeout $debug --timeout-span $timeout_span
         let r = net fetch $s (net query $url $query) ($referer | default $"($net.portal)/") --form $data --headers $headers --json=$json --xhr=$xhr --inspect=$full --no-retry --url-span $url_span
         net output $r $full
@@ -94,7 +92,7 @@ export def "api courses" [
     --debug # 显示请求诊断信息
     --full # 返回包含状态码和正文的完整响应
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> oneof<string, record, list<string>, table> {
     let page_span = (metadata $page).span
@@ -113,14 +111,13 @@ export def "api course" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    nothing -> oneof<table, list<string>, string, record>
-    record -> oneof<table, list<string>, string, record>
-    string -> oneof<table, list<string>, string, record>
+    nothing -> oneof<string, record>
+    record -> oneof<string, record>
+    string -> oneof<string, record>
 ] {
-    $in | privacy stream --collect=$collect --preserve $redact $session false true {
+    $in | privacy output --preserve $redact $session false true {
         let input = $in
         $value | default $input | course_catalog course --session $session --raw --full=$full --debug=$debug --timeout $timeout
     }
@@ -134,14 +131,13 @@ export def "api chapters" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    nothing -> oneof<table, list<string>, string, record>
-    record -> oneof<table, list<string>, string, record>
-    string -> oneof<table, list<string>, string, record>
+    nothing -> oneof<string, record>
+    record -> oneof<string, record>
+    string -> oneof<string, record>
 ] {
-    $in | privacy stream --collect=$collect --preserve $redact $session false true {
+    $in | privacy output --preserve $redact $session false true {
         let input = $in
         $value | default $input | course_catalog course chapters --session $session --raw --full=$full --debug=$debug --timeout $timeout
     }
@@ -156,17 +152,17 @@ export def "api cards" [
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
     --index: int = 0 # 卡片索引，从 0 开始
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集批量结果为完整列表，不改变单条输入返回类型
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<table, list<string>, string, record>
-    record -> oneof<table, list<string>, string, record>
+    record -> oneof<string, record>
     table -> oneof<table, list<string>>
 ] {
     let index_span = (metadata $index).span
     let unsafe = $session != null
-    if $value != null { $value } else { $in }
-    | privacy stream --collect=$collect --per-row --preserve $redact $session false true {
+    if $value != null { $value } else { $in | default {} }
+    | privacy dispatch --collect=$collect --preserve $redact $session false true {
         if $index < 0 {
             errors raise '卡片索引不能为负数' --unsafe=$unsafe --labels [
                 (errors label '索引不能小于 0' $index_span)
@@ -188,7 +184,7 @@ export def "api materials" [
     --enc: string # 资料目录的校验参数
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<string, record, list<string>, table>
@@ -212,14 +208,13 @@ export def "api object" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    nothing -> oneof<table, list<string>, string, record>
-    record -> oneof<table, list<string>, string, record>
-    string -> oneof<table, list<string>, string, record>
+    nothing -> oneof<string, record>
+    record -> oneof<string, record>
+    string -> oneof<string, record>
 ] {
-    $in | privacy stream --collect=$collect --preserve $redact $session false true {
+    $in | privacy output --preserve $redact $session false true {
         let input = $in
         $value | default $input | resources resource metadata --session $session --raw --full=$full --debug=$debug --timeout $timeout
     }

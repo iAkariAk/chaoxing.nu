@@ -39,14 +39,14 @@ def links [values] {
 @example '查看视频元数据' '$video | cx video'
 export def video [
     --session: record # 本次使用的会话，默认使用已加载的会话
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集批量结果为完整表，不改变单条输入返回类型
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    record -> oneof<table<resolution: record<width: any, height: any>, sources: table, subtitles: table>, record<resolution: record<width: any, height: any>, sources: table, subtitles: table>>
-    string -> oneof<table<resolution: record<width: any, height: any>, sources: table, subtitles: table>, record<resolution: record<width: any, height: any>, sources: table, subtitles: table>>
+    record -> record<resolution: record<width: any, height: any>, sources: table, subtitles: table>
+    string -> record<resolution: record<width: any, height: any>, sources: table, subtitles: table>
     table -> table
 ] {
-    $in | privacy stream --collect=$collect --per-row $redact $session false true {
+    $in | privacy dispatch --collect=$collect $redact $session false true {
         let o = info $in $session
         let r = $o.raw
         $o | merge {
@@ -62,14 +62,14 @@ export def video [
 @example '查看音频元数据' '$audio | cx audio'
 export def audio [
     --session: record # 本次使用的会话，默认使用已加载的会话
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集批量结果为完整表，不改变单条输入返回类型
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    record -> oneof<table<sources: table>, record<sources: table>>
-    string -> oneof<table<sources: table>, record<sources: table>>
+    record -> record<sources: table>
+    string -> record<sources: table>
     table -> table
 ] {
-    $in | privacy stream --collect=$collect --per-row $redact $session false true {
+    $in | privacy dispatch --collect=$collect $redact $session false true {
         let o = info $in $session
         $o | upsert sources (sources $o.raw)
     }
@@ -79,7 +79,7 @@ export def audio [
 @example '列出可用的清晰度' '$video | cx video sources'
 export def "video sources" [
     --session: record # 本次使用的会话，默认使用已加载的会话
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     record -> table<url: string>
@@ -95,7 +95,7 @@ export def "video sources" [
 @example '查看可用的字幕' '$video | cx video subtitles'
 export def "video subtitles" [
     --session: record # 本次使用的会话，默认使用已加载的会话
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     record -> table<number: int, url: string>
@@ -111,14 +111,14 @@ export def "video subtitles" [
 @example '查看封面地址' '$video | cx video cover'
 export def "video cover" [
     --session: record # 本次使用的会话，默认使用已加载的会话
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集批量结果为完整列表，不改变单条输入返回类型
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    record -> oneof<list<string>, string, nothing>
-    string -> oneof<list<string>, string, nothing>
+    record -> oneof<string, nothing>
+    string -> oneof<string, nothing>
     table -> list<string>
 ] {
-    $in | privacy stream --collect=$collect --per-row $redact $session false true {
+    $in | privacy dispatch --collect=$collect $redact $session false true {
         $in | video --session $session | get cover
     }
 }
@@ -129,14 +129,14 @@ export def "video cover" [
 @example '查看文档元数据' '$document | cx document'
 export def document [
     --session: record # 本次使用的会话，默认使用已加载的会话
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集批量结果为完整表，不改变单条输入返回类型
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    record -> oneof<table<pages: table>, record<pages: table>>
-    string -> oneof<table<pages: table>, record<pages: table>>
+    record -> record<pages: table>
+    string -> record<pages: table>
     table -> table
 ] {
-    $in | privacy stream --collect=$collect --per-row $redact $session false true {
+    $in | privacy dispatch --collect=$collect $redact $session false true {
         let o = info $in $session
         let r = $o.raw
         let list = $r.pages? | default $r.pageList? | default $r.images?
@@ -153,7 +153,7 @@ export def document [
 @example '查看可用的页面地址' '$document | cx document pages'
 export def "document pages" [
     --session: record # 本次使用的会话，默认使用已加载的会话
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     record -> table<number: int, url: string>
@@ -169,14 +169,14 @@ export def "document pages" [
 @example '查看在线预览地址' '$document | cx document preview'
 export def "document preview" [
     --session: record # 本次使用的会话，默认使用已加载的会话
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集批量结果为完整列表，不改变单条输入返回类型
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    record -> oneof<list<string>, string, nothing>
-    string -> oneof<list<string>, string, nothing>
+    record -> oneof<string, nothing>
+    string -> oneof<string, nothing>
     table -> list<string>
 ] {
-    $in | privacy stream --collect=$collect --per-row $redact $session false true {
+    $in | privacy dispatch --collect=$collect $redact $session false true {
         $in | document --session $session | get preview_url
     }
 }

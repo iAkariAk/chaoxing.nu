@@ -289,10 +289,9 @@ export def "user profile" [
     --full # 返回包含状态码和正文的完整响应
     --timeout: duration # 请求超时时间
     --debug # 显示请求诊断信息
-    --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
-]: nothing -> oneof<table, list<string>, record, string> {
-    $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session true false {
+]: nothing -> oneof<record, string> {
+    $in | privacy output --preserve=($raw or $full) $redact $session true false {
         let s = net options $session $timeout $debug
         if $url == null and $s.endpoints?.profile? == null { return (portal profile $s $raw $full) }
         let r = net fetch $s ($url | default $s.endpoints?.profile? | default $routes.profile) $net.portal
@@ -309,7 +308,7 @@ export def "parse detail" [
     --redact # 等长遮盖个人信息
 ]: [
     string -> oneof<record, table>
-    record -> record
+    record -> oneof<record, table>
     table -> table
 ] {
     let kind_span = (metadata $kind).span
@@ -370,7 +369,7 @@ export def homework [
     --timeout: duration # 请求超时时间
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<table, record, string, list<string>>
@@ -412,7 +411,7 @@ export def exams [
     --timeout: duration # 请求超时时间
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<table, record, string, list<string>>
@@ -453,7 +452,7 @@ export def notices [
     --timeout: duration # 请求超时时间
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<table, record, string, list<string>>
@@ -494,7 +493,7 @@ export def discussions [
     --timeout: duration # 请求超时时间
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<table, record, string, list<string>>
@@ -536,17 +535,27 @@ export def grades [
     --timeout: duration # 请求超时时间
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    nothing -> oneof<table, record, string, list<string>>
+    nothing -> oneof<table, string, list<string>>
     record -> oneof<table, record, string, list<string>>
-    string -> oneof<table, record, string, list<string>>
+    string -> oneof<table, string, list<string>>
 ] {
     let page_span = if $session == null { (metadata $page).span }
-    $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
-        let input = $in
-        listing (net options $session $timeout $debug) $input $url 成绩 '/grade/|/score/' grades {raw: $raw full: $full page: $page all: $all summary: $summary page_span: $page_span}
+    let input = $in
+    if $summary and $url == null and ($input | describe) =~ '^record' and $input.course_id? != null {
+        let s = net options $session $timeout $debug
+        if 'grades' not-in ($s.endpoints? | default {} | columns) {
+            return ($input | privacy output --preserve=($raw or $full) $redact $session false true {
+                let c = $in
+                listing $s $c null 成绩 '/grade/|/score/' grades {raw: $raw full: $full page: $page all: $all summary: true page_span: $page_span}
+            })
+        }
+    }
+    $input | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
+        let item = $in
+        listing (net options $session $timeout $debug) $item $url 成绩 '/grade/|/score/' grades {raw: $raw full: $full page: $page all: $all summary: $summary page_span: $page_span}
     }
 }
 
@@ -578,7 +587,7 @@ export def schedule [
     --timeout: duration # 请求超时时间
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<table, record, string, list<string>>
@@ -619,7 +628,7 @@ export def activities [
     --timeout: duration # 请求超时时间
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<table, record, string, list<string>>
@@ -661,7 +670,7 @@ export def drive [
     --timeout: duration # 请求超时时间
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<table, record, string, list<string>>
@@ -705,7 +714,7 @@ export def notes [
     --timeout: duration # 请求超时时间
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<table, record, string, list<string>>
@@ -741,7 +750,7 @@ export def notebooks [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> oneof<table, list<string>> {
     let page_span = if $session == null { (metadata $page).span }
@@ -779,7 +788,7 @@ export def favorites [
     --timeout: duration # 请求超时时间
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<table, record, string, list<string>>
@@ -820,7 +829,7 @@ export def messages [
     --timeout: duration # 请求超时时间
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<table, record, string, list<string>>
@@ -862,7 +871,7 @@ export def groups [
     --timeout: duration # 请求超时时间
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<table, record, string, list<string>>
@@ -896,7 +905,7 @@ export def "parse groups" [
 #
 # questions 按原顺序返回题干。question_items 保留可见的选项、图片、作答、正确答案、解析和分数。
 @example '查看一条作业的详情' '$item | cx homework detail --redact'
-@example '把已完成作业转换为 Markdown' '$item | cx homework detail --format markdown --redact | first'
+@example '把已完成作业转换为 Markdown' '$item | cx homework detail --format markdown --redact'
 export def "homework detail" [
     --format: string@[structured markdown] = 'structured' # 结构化详情或 Markdown
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -905,14 +914,13 @@ export def "homework detail" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 批量输入时收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    nothing -> oneof<record, table, string, list<string>>
-    record -> oneof<record, table, string, list<string>>
+    nothing -> oneof<record, string>
+    record -> oneof<record, string>
     table -> oneof<table, list<string>>
 ] {
-    let input = $in
     let format_span = (metadata $format).span
     let raw_span = if $raw { (metadata $raw).span }
     let full_span = if $full { (metadata $full).span }
@@ -945,22 +953,11 @@ export def "homework detail" [
         if $raw or $full { return (net output $res $full) }
         assessments homework-detail $res.body $res.url
     }
-    if $collect {
-        let res = $input
-        | detail-input $url
-        | privacy stream --per-row --collect --preserve=($raw or $full) $redact $session false true { do $fetch_one $in }
-        if $format != markdown { return $res }
-        if ($res | describe) =~ '^record' {
-            assessments render-homework $res
-        } else {
-            $res | each {|item| assessments render-homework $item }
-        }
-    } else {
-        $input
-        | detail-input $url
-        | privacy stream --per-row --preserve=($raw or $full) $redact $session false true { do $fetch_one $in }
-        | each {|item| if $format == markdown { assessments render-homework $item } else { $item } }
-    }
+    $in
+    | detail-input $url
+    | privacy dispatch --collect=$collect --preserve=($raw or $full) $redact $session false true { do $fetch_one $in }
+    | each {|item| if $format == markdown { assessments render-homework $item } else { $item } }
+    | if $collect { $in | collect } else { $in }
 }
 
 # 查看考试详情。
@@ -972,7 +969,7 @@ export def "exam detail" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 批量输入时收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<record, table, string>
@@ -981,7 +978,7 @@ export def "exam detail" [
 ] {
     $in
     | detail-input $url
-    | privacy stream --per-row --collect=$collect --preserve=($raw or $full) $redact $session false true {
+    | privacy dispatch --flatten --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
         details exam (net options $session $timeout $debug) $input $url $raw $full
     }
@@ -996,7 +993,7 @@ export def "note detail" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 批量输入时收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<record, table, string>
@@ -1005,7 +1002,7 @@ export def "note detail" [
 ] {
     $in
     | detail-input $url
-    | privacy stream --per-row --collect=$collect --preserve=($raw or $full) $redact $session false true {
+    | privacy dispatch --flatten --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
         details note (net options $session $timeout $debug) $input $url $raw $full
     }
@@ -1020,7 +1017,7 @@ export def "notice detail" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 批量输入时收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<record, table, string>
@@ -1029,7 +1026,7 @@ export def "notice detail" [
 ] {
     $in
     | detail-input $url
-    | privacy stream --per-row --collect=$collect --preserve=($raw or $full) $redact $session false true {
+    | privacy dispatch --flatten --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
         details notice (net options $session $timeout $debug) $input $url $raw $full
     }
@@ -1044,7 +1041,7 @@ export def "discussion detail" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 批量输入时收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<record, table, string>
@@ -1053,7 +1050,7 @@ export def "discussion detail" [
 ] {
     $in
     | detail-input $url
-    | privacy stream --per-row --collect=$collect --preserve=($raw or $full) $redact $session false true {
+    | privacy dispatch --flatten --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
         details discussion (net options $session $timeout $debug) $input $url $raw $full
     }
@@ -1068,7 +1065,7 @@ export def "group detail" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 批量输入时收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<record, table, string>
@@ -1077,7 +1074,7 @@ export def "group detail" [
 ] {
     $in
     | detail-input $url
-    | privacy stream --per-row --collect=$collect --preserve=($raw or $full) $redact $session false true {
+    | privacy dispatch --flatten --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
         details group (net options $session $timeout $debug) $input $url $raw $full
     }
@@ -1092,7 +1089,7 @@ export def "favorite detail" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 批量输入时收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<record, table, string>
@@ -1101,7 +1098,7 @@ export def "favorite detail" [
 ] {
     $in
     | detail-input $url
-    | privacy stream --per-row --collect=$collect --preserve=($raw or $full) $redact $session false true {
+    | privacy dispatch --flatten --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
         details favorite (net options $session $timeout $debug) $input $url $raw $full
     }
@@ -1117,7 +1114,7 @@ export def "message detail" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 批量输入时收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<record, table, string>
@@ -1126,7 +1123,7 @@ export def "message detail" [
 ] {
     $in
     | detail-input $url
-    | privacy stream --per-row --collect=$collect --preserve=($raw or $full) $redact $session false false {
+    | privacy dispatch --flatten --collect=$collect --preserve=($raw or $full) $redact $session false false {
         let input = $in
         if $url == null and $input.raw?.meta? != null and not ($raw or $full) {
             return (detail latest $input)
@@ -1144,7 +1141,7 @@ export def "drive detail" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 批量输入时收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     nothing -> oneof<record, table, string>
@@ -1153,7 +1150,7 @@ export def "drive detail" [
 ] {
     $in
     | detail-input $url
-    | privacy stream --per-row --collect=$collect --preserve=($raw or $full) $redact $session false true {
+    | privacy dispatch --flatten --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
         details drive (net options $session $timeout $debug) $input $url $raw $full
     }

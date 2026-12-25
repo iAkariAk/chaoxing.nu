@@ -72,10 +72,9 @@ export def "course folders" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> table<folder_id: string> {
-    $in | privacy stream --collect=$collect $redact $session false true {
+    $in | privacy output $redact $session false true {
         let s = net options $session $timeout $debug
         let r = net fetch $s $"($net.portal)/visit/interaction" 'https://i.chaoxing.com/'
         net parse-page folders $r.html
@@ -91,14 +90,13 @@ export def course [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    nothing -> oneof<table, list<string>, record, string>
-    string -> oneof<table, list<string>, record, string>
-    record -> oneof<table, list<string>, record, string>
+    nothing -> oneof<record, string>
+    string -> oneof<record, string>
+    record -> oneof<record, string>
 ] {
-    $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
+    $in | privacy output --preserve=($raw or $full) $redact $session false true {
         let input = $in
         let s = net options $session $timeout $debug
         let x = $url | default $input
@@ -165,7 +163,7 @@ export def courses [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> oneof<table, string, record, list<string>> {
     let page_span = if $session == null { (metadata $page).span }
@@ -265,14 +263,14 @@ export def "course chapters" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 批量输入时收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    record -> oneof<table, list<string>, string, record>
-    string -> oneof<table, list<string>, string, record>
+    record -> oneof<table, string, record>
+    string -> oneof<table, string, record>
     table -> oneof<table, list<string>>
 ] {
-    $in | privacy stream --collect=$collect --per-row --preserve=($raw or $full) $redact $session false true {
+    $in | privacy dispatch --flatten --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
         let s = net options $session $timeout $debug
         let c = ready $s $input
@@ -313,14 +311,14 @@ export def "course chapters" [
 @example '查看课程的未完成任务数' 'cx courses | first | cx course progress | get -o unfinished'
 export def "course progress" [
     --session: record # 本次使用的会话，默认使用已加载的会话
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集批量结果为完整表，不改变单条输入返回类型
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
-    record -> oneof<table<chapters: int, locked: int, reported: int, items: table>, record<chapters: int, locked: int, reported: int, items: table>>
-    string -> oneof<table<chapters: int, locked: int, reported: int, items: table>, record<chapters: int, locked: int, reported: int, items: table>>
-    table -> table
+    record -> record<chapters: int, locked: int, reported: int, items: table>
+    string -> record<chapters: int, locked: int, reported: int, items: table>
+    table -> table<chapters: int, locked: int, reported: int, items: table>
 ] {
-    $in | privacy stream --collect=$collect --per-row $redact $session false true {
+    $in | privacy dispatch --collect=$collect $redact $session false true {
         let rows = $in | course chapters --session $session
         let known = $rows | where unfinished != null
         {chapters: ($rows | length) locked: ($rows | where locked | length)
@@ -332,10 +330,9 @@ export def "course progress" [
 # 检查登录状态。
 @example '检查会话是否有效' 'cx session check'
 export def "session check" [
-    --collect # 收集为单条状态记录
     --session: record # 本次使用的会话，默认使用已加载的会话
-]: nothing -> oneof<table<logged_in: bool, course_count: int>, record<logged_in: bool, course_count: int>> {
-    privacy stream --collect=$collect false $session false false {
+]: nothing -> record<logged_in: bool, course_count: int> {
+    privacy output false $session false false {
         let rows = courses --session $session
         {logged_in: true course_count: ($rows | length)}
     }
@@ -349,10 +346,9 @@ export def whoami [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --timeout: duration # 请求超时时间
     --debug # 显示请求诊断信息
-    --collect # 收集完整结果，单条查询恢复为记录或标量
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
-]: nothing -> oneof<table<logged_in: bool, course_count: int, uid: oneof<string, int, nothing>, puid: oneof<string, int, nothing>, name: oneof<string, nothing>, school: oneof<string, nothing>>, record<logged_in: bool, course_count: int, uid: oneof<string, int, nothing>, puid: oneof<string, int, nothing>, name: oneof<string, nothing>, school: oneof<string, nothing>>> {
-    $in | privacy stream --collect=$collect --preserve $redact $session true false {
+]: nothing -> record<logged_in: bool, course_count: int, uid: oneof<string, int, nothing>, puid: oneof<string, int, nothing>, name: oneof<string, nothing>, school: oneof<string, nothing>> {
+    $in | privacy output --preserve $redact $session true false {
         let s = net options $session $timeout $debug
         let status = session check --session $s
         let cookie_uid = $s.cookie | parse -r '(?:^|;\s*)_uid=(?<uid>[^;]+)' | get -o 0.uid

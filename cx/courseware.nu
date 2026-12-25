@@ -99,7 +99,7 @@ export def "course materials" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     record -> oneof<table, string, record, list<string>>
@@ -231,7 +231,7 @@ export def "chapter cards" [
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     record -> oneof<table<card_index: int, attachments: table, links: list<string>, images: table, raw: record>, list<string>, table<url: string, status: int, body: string, headers: record, history: table, set_cookies: list>>
@@ -318,7 +318,7 @@ export def "chapter attachments" [
     --indexes: list<int> # 按给定顺序读取多个卡片索引并去重
     --timeout: duration # 请求超时时间
     --debug # 显示请求诊断信息
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     record -> table<kind: string, source: string, is_job: bool, raw: record, status_conflict: bool, job_matched: bool>
@@ -345,7 +345,7 @@ export def "course tasks" [
     --from-cards # 逐张读取卡片并返回任务附件
     --debug # 显示请求诊断信息
     --timeout: duration # 请求超时时间
-    --collect # 收集完整结果，单条查询恢复为记录或标量
+    --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
     record -> table<kind: string, is_job: bool>

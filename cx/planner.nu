@@ -113,7 +113,7 @@ def timetable [mode, now, session, timeout] {
     let found = select-lessons $week $mode $now 0
     if $mode in [today current] { return $found }
     if $mode == 'tomorrow' and ($now | format date '%u') != '7' { return $found }
-    if $mode == 'next' and ($found | is-not-empty) { return ($found | take 1) }
+    if $mode == 'next' and ($found | is-not-empty) { return ($found | first) }
     let number = try {
         $calendar.current_week | into int
     }
@@ -122,7 +122,7 @@ def timetable [mode, now, session, timeout] {
     let following = pages schedule --session $s --week ($number + 1)
     let result = select-lessons $following $mode $now 7
     if $mode == 'next' {
-        $result | take 1
+        $result | get -o 0
     } else {
         $result
     }
@@ -134,10 +134,9 @@ export def "schedule today" [
     --at: datetime # 参考时刻，须在当前教学周内
     --session: record # 默认使用已加载的会话
     --timeout: duration # 单次请求超时
-    --collect # 收集课程列表
     --redact # 等长遮盖个人信息
 ]: nothing -> table {
-    privacy stream --collect=$collect $redact $session false true {
+    privacy output $redact $session false true {
         timetable today ($at | default (date now)) $session $timeout
     }
 }
@@ -148,10 +147,9 @@ export def "schedule tomorrow" [
     --at: datetime # 参考时刻，须在当前教学周内
     --session: record # 默认使用已加载的会话
     --timeout: duration # 单次请求超时
-    --collect # 收集课程列表
     --redact # 等长遮盖个人信息
 ]: nothing -> table {
-    privacy stream --collect=$collect $redact $session false true {
+    privacy output $redact $session false true {
         timetable tomorrow ($at | default (date now)) $session $timeout
     }
 }
@@ -162,24 +160,22 @@ export def "schedule current" [
     --at: datetime # 参考时刻，须在当前教学周内
     --session: record # 默认使用已加载的会话
     --timeout: duration # 单次请求超时
-    --collect # 收集课程列表
     --redact # 等长遮盖个人信息
 ]: nothing -> table {
-    privacy stream --collect=$collect $redact $session false true {
+    privacy output $redact $session false true {
         timetable current ($at | default (date now)) $session $timeout
     }
 }
 
-# 查看本周或下周的下一节课。
+# 查看本周或下周的下一节课。无后续课程时返回 null，缺少当前教学周时报错。
 @example '按本地时间筛选课表' 'cx schedule next --redact'
 export def "schedule next" [
     --at: datetime # 参考时刻，须在当前教学周内
     --session: record # 默认使用已加载的会话
     --timeout: duration # 单次请求超时
-    --collect # 收集课程列表
     --redact # 等长遮盖个人信息
-]: nothing -> table {
-    privacy stream --collect=$collect $redact $session false true {
+]: nothing -> oneof<record, nothing> {
+    privacy output $redact $session false true {
         timetable next ($at | default (date now)) $session $timeout
     }
 }
