@@ -91,6 +91,16 @@ def "tui searchable-table" [
     ]
 }
 
+def "cx profile" [] {
+    [
+        {|| cx whoami | into record  }
+        {|| cx user profile | into record }
+    ]
+    | par-each { |f| do $f }
+    | reduce --fold {} { |it, acc| $acc | merge $it}
+    | select name school avatar course_count logged_in
+}
+
 def map-keys [transform: closure]: record -> record {
     transpose key value
     | update key { do $transform $in }
@@ -103,21 +113,22 @@ def preview-markdown []: string -> string {
 
 def profile [] {
     tui tab "Profile" --id "profile" [
-        (tui split --sizes [6] --vertical [
+        (cx profile | tui split --sizes [6] --vertical [
             (tui label $banner --id banner)
-            (cx whoami | each --flatten {|me|
-                $me | select name school course_count logged_in | map-keys {|key|
+            (tui split --sizes [16 1fr] [
+                (tui image --id avatar --title 头像 (cx api get --raw --collect $in.avatar))
+                ($in | reject avatar | map-keys {|key|
                     match $key {
                         "name"         => "姓名"
                         "school"       => "学校"
                         "course_count" => "课程总数"
                         "logged_in"    => "登录"
-                        else           => key
                     }
                 }
                 | transpose key value
                 | each {|entry| $"($entry.key): ($entry.value)"}
-            } | tui tree --title "我是谁" --id profile_info)
+                | tui tree --title "我是谁" --id profile_info)
+            ])
         ])
     ]
 }
