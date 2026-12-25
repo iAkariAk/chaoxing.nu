@@ -236,7 +236,7 @@ export def "attendance summary" [
     }
 }
 
-# 读取课程成绩构成与公开权重。
+# 读取课程成绩构成与公开权重。多门课程时，未提供成绩入口等单门失败以带 error 字段的记录返回。
 @example '查看首门课程的成绩构成' 'cx courses | first | cx course assessment'
 export def "course assessment" [
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -261,10 +261,21 @@ export def "course assessment" [
         } else {
             $input
         }
+        let single = $input != null and ($input | describe) =~ '^record'
         $list | workers map {
             let c = $in
-            let res = study grades $s $c {summary: true page: 1 all: false raw: $raw full: $full}
-            if $raw or $full { $res } else { $res | upsert course_name $c.name? }
+            let fetch = {
+                let res = study grades $s $c {summary: true page: 1 all: false raw: $raw full: $full}
+                if $raw or $full { $res } else { $res | upsert course_name $c.name? }
+            }
+            if $single { do $fetch } else {
+                # 多门课程时单门失败不中断整条流，仅保留预定义错误类别。
+                try { do $fetch } catch {|e|
+                    net check-fatal $e.msg
+                    let kind = $e.msg | parse -r '^(CX_[A-Z_]+)' | get -o 0.capture0 | default 'CX_UNAVAILABLE'
+                    {course_id: $c.course_id? class_id: $c.class_id? course_name: $c.name? error: $kind}
+                }
+            }
         }
     }
 }
