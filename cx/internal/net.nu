@@ -135,7 +135,7 @@ export def trusted [s: record, url: string] {
         return false
     }
     (
-        $u.scheme == 'https' and ($u.host =~ '(^|\.)chaoxing\.com$' or $u.host in ($s.hosts? | default []))
+        $u.scheme == 'https' and ($u.host =~ '(^|\.)(chaoxing|cldisk)\.com$' or $u.host in ($s.hosts? | default []))
     )
 }
 
