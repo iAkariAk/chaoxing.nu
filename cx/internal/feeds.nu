@@ -74,6 +74,12 @@ def render [kind, r] {
 
 def unpack [kind, obj] {
     if ($obj | describe) =~ '^(list|table)' { return {list: $obj} }
+    # 通知接口在最后一页之后只返回 {status: true}，表示列表已结束。
+    if ($obj | describe) =~ '^record' and ($obj | columns) == [status] and $obj.status == true {
+        return {
+            list: []
+        }
+    }
     let payload = $obj.notices? | default $obj.msg? | default $obj.data? | default $obj
     if ($payload | describe) =~ '^(list|table)' { return {list: $payload} }
     if ($payload | describe) !~ '^record' or 'list' not-in $payload {
