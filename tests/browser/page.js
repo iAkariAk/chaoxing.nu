@@ -1,0 +1,6 @@
+    if (!(await context.cookies(task.url)).some(c => c.name === '_uid' && c.value === '__ACCOUNT__')) return 'failed'
+    const quiz = '<section id="videoquiz"><h3 class="title">选择</h3><label><input name="ans-videoquiz-opt" type="radio">甲</label><label><input name="ans-videoquiz-opt" type="radio">乙</label><button id="videoquiz-submit" onclick="this.hidden=true;this.nextElementSibling.hidden=false;this.nextElementSibling.nextElementSibling.hidden=false">提交</button><p hidden>正确答案：B<br>回答错误<br>解析：示例</p><button hidden id="videoquiz-continue" onclick="this.parentNode.remove()">继续</button></section>'
+    const popup = task.kind === 'video' ? quiz : task.kind === 'audio' ? quiz.replaceAll('radio','checkbox').replace('正确答案：B','正确答案：AB').replace('回答错误','回答正确') : ''
+    await page.route('**/*', r => r.fulfill({contentType:'text/html; charset=utf-8', body:
+      r.request().url().includes('player') ? '<section class="questionLi"><div class="mark_name">前一道题</div></section>' + popup + '<audio src="data:audio/wav;base64,__WAV__"></audio><video src="data:audio/wav;base64,__WAV__"></video>' :
+      '材料<section class="TiMu"><div class="title">阅读题</div><div class="readDiv">共用段落</div><ul class="question-options"><li>参考选项</li></ul></section><section hidden class="TiMu">不可见</section><iframe data-jobid="demo" src="/player"></iframe>'}))
