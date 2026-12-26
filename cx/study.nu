@@ -4,6 +4,7 @@ use internal/errors.nu
 use internal/workers.nu
 use internal/portal.nu
 use internal/study.nu
+use internal/study_plan.nu
 use internal/temporal.nu
 use course_catalog.nu
 use courseware.nu
@@ -344,4 +345,123 @@ export def "messages unread" [
             by_type: $by_type
         }
     }
+}
+
+# 只读生成课程的自动学习任务计划，列出各任务的处理方式与跳过原因。
+#
+# 仅读取课程目录、任务统计与章节卡片，不启动浏览器，不打开可能触发学习进度的页面。
+# 跳过已完成任务点与全部章节测验；统计冲突、状态缺失、重复关联与统计独有项标为 review 交由用户复查。
+# 逐章收集本章卡片以检查重复任务，默认流式输出，支持下游 first/take 提前停止；加 --collect 会等待全部章节扫描完成后返回完整表。
+@example '只读预览首门课程的学习任务计划' 'cx courses | first | cx study plan --collect'
+export def "study plan" [
+    --session: record # 本次使用的会话，默认使用已加载的会话
+    --debug # 显示请求诊断信息
+    --timeout: duration # 请求超时时间
+    --collect # 收集全部章节的任务计划为完整表（会延迟显示直到扫描完成）
+    --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
+]: record -> table<task_key: string, kind: string, is_job: bool, action: string, reason: string> {
+    $in | privacy stream --collect=$collect $redact $session false true {
+        let course = $in
+        let s = net options $session $timeout $debug
+        study_plan build $s $course | each { reject entry_url }
+    }
+}
+use internal/study_runner.nu
+use internal/study_bank.nu
+
+# 使用 playwright-cli 顺序学习，默认无头。会产生学习记录，--collect 会延迟显示。
+#
+# 跳过独立章节测验。播放器弹题未传闭包时，无头模式暂停，有头模式等待手动作答。
+# 闭包接收 {question, ctx}，第二个参数可直接接收 ctx。question.options 的每项含 key 和 text。
+# ctx.questions 和 ctx.index 对应整页可见题目，ctx.popup_questions 和 ctx.popup_index 对应弹窗，索引从 0 开始。
+# ctx.page 是播放器文本，ctx.pages 按框架列出可见文本，ctx.full_text 为合并全文，可能含个人信息。
+# 仅当弹窗内各题答案均有效且题面未变时才点击提交。空值、重复选项、越界或单选多答会暂停。
+# 浏览器通过临时文件导入会话，强制终止可能留下文件。请勿同时运行同一课程。
+@example '显示浏览器并逐条打印进度' 'with-env {CX_HEADED: true} { cx courses | first | cx study run | each { print $in } }'
+export def "study run" [
+    solve?: closure # {|item ctx| ... }，ctx.questions 为整页可见题目，返回大写选项字母或字母列表即授权提交，null 暂停
+    --session: record # 本次使用的会话
+    --timeout: duration # 接口请求超时
+    --collect # 收集全部事件
+]: record -> table<index: int, kind: string, state: string, reason: string> {
+    let c = $in
+    let s = net options $session $timeout false
+    if $collect {
+        study_runner execute $s $c false $solve | collect
+    } else {
+        study_runner execute $s $c false $solve
+    }
+}
+
+# 重新核对课程并续跑，使用 playwright-cli，会产生学习记录。默认无头。
+# 重新传入所需闭包，参数约定见 help cx study run。待确认项只复查，媒体续播位置取决于平台。
+@example '继续上次学习' 'cx courses | first | cx study resume'
+export def "study resume" [
+    solve?: closure # {|item ctx| ... }，ctx.questions 为整页可见题目，返回大写选项字母或字母列表即授权提交，null 暂停
+    --session: record # 本次使用的会话
+    --timeout: duration # 接口请求超时
+    --collect # 收集全部事件，会延迟显示
+]: record -> table<index: int, kind: string, state: string, reason: string> {
+    let c = $in
+    let s = net options $session $timeout false
+    if $collect {
+        study_runner execute $s $c true $solve | collect
+    } else {
+        study_runner execute $s $c true $solve
+    }
+}
+
+# 按当前账号、课程和班级读取本地学习进度，不请求网络。
+# finished 只表示扫描结束。confirmed 表示本次平台确认完成，pending 表示仍待确认。
+@example '查看学习摘要' 'cx courses | first | cx study status'
+export def "study status" [
+    --session: record # 用于区分账号的会话
+]: record -> record {
+    study_runner status (net auth $session) $in
+}
+
+# 包装弹题闭包，每次作答合并提交反馈后写一条记录。仅支持 JSONL 逐行追加。
+# 将返回的闭包传给 cx study run 或 resume。题面和页面上下文可能含个人信息，请勿并发写入同一文件。
+# 未确认点击时用 proposed_answer 保留候选。not_submitted 表示未提交，unconfirmed 表示未确认。
+# 等待反馈后才写入，强制终止可能丢失当前记录。共用字段见 help cx study export。
+@example '包装闭包并保存过程题库' 'cx study stream-export {|item| null } --output 过程题库.jsonl'
+export def "study stream-export" [
+    solve?: closure # 接收 {question, ctx}，可选第二个参数为同一 ctx；闭包也可从管道传入
+    --output: path # 过程题库文件，仅支持 .jsonl
+]: [nothing -> closure, closure -> closure] {
+    let source = $in
+    let handler = if $solve == null { $source } else { $solve }
+    if $handler == null or $output == null { errors raise '请提供答题闭包和 --output 过程题库路径' }
+    study_bank wrap $handler $output
+}
+
+# 从课程、作业记录或作业详情逐题导出已有答案。详情输入直接离线处理。
+# 列表只读取带答卷标识的已交作业，跳过活动和待交作业。每份答卷保留整页题目上下文。
+# 每行包含 source、question、ctx 和 status。answer 与 correct_answer 是列表，来源分别见 answer_source 和 correct_answer_source。
+# 只有平台明确公布时才记录正确答案、is_correct 或 analysis。status 可为 submitted、pending_review、graded 或 unknown。
+# --output 需要新文件路径，下游提前停止时只写出已经消费的题目。
+@example '导出已交作业' 'cx homework --all | cx study export --output 已答作业.jsonl | length'
+@example '从作业详情离线导出' 'open --raw review.html | cx parse homework detail | cx study export --collect'
+export def "study export" [
+    --output: path # 同时写入 JSONL 文件
+    --session: record # 本次使用的会话
+    --timeout: duration # 接口请求超时
+    --collect # 收集全部题目
+    --redact # 对导出内容进行脱敏
+]: [record -> table, table -> table] {
+    if $output != null {
+        study_bank check-path $output
+        if ($output | path exists) { errors raise '导出目标已存在，请更换路径' }
+        mkdir ($output | path dirname)
+        '' | save $output
+    }
+    $in | each --flatten {|item|
+        let online = 'question_items' not-in $item
+        $item | privacy stream $redact $session false $online {
+            study_bank reviews $session $timeout $item
+        }
+    } | each {|row|
+        if $output != null { study_bank write $output $row }
+        $row
+    } | if $collect { $in | collect } else { $in }
 }

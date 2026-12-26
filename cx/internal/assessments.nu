@@ -237,6 +237,11 @@ def question [node, index, base] {
             }
         )
         answer_markdown: $inline_markdown
+        is_correct: (match (label $node '.mark_score .result,.mark_result,.answer-result') {
+            '回答正确' | '答对了' | '正确' => true
+            '回答错误' | '答错了' | '错误' => false
+            _ => null
+        })
         correct_answer: ($right | each {get value} | str join (char nl))
         analysis: (
             first-text $node ['.analysis .workTextWrap' '.analysis .qtContent' '.analysis']

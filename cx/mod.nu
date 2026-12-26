@@ -91,6 +91,7 @@ export use calendar.nu *
 
 # 已有环境设置优先，1 表示按需串行读取。
 export-env {
+    $env.CX_HEADED = ($env.CX_HEADED? | default false)
     $env.CX_THREAD = ($env.CX_THREAD? | default 3)
 }
 export use presentation.nu *

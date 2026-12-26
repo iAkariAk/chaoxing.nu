@@ -37,6 +37,7 @@ cx todo | where deadline? != null | sort-by deadline
 cx homework --all | where submitted? == false | select -o name status deadline remaining
 cx homework --all --quick | where status == 已完成 | first | cx homework detail --format markdown
 cx homework --all --quick | where status == 已完成 | first | cx homework detail | cx extract wrong
+cx homework --all | cx study export --output 已答作业.jsonl --redact | length
 
 $c | cx course assessment
 $c | cx attendance summary
@@ -81,12 +82,6 @@ open --raw homework.html | cx parse homework
 ## 示例：`chaos.nu` 极简 TUI
 
 仓库根目录附带了一个基于Nushell TUI的极简终端界面示例 [`chaos.nu`](chaos.nu)，演示如何用 `cx` 直接拼出可交互的学习通 TUI。
-
-- **四个标签页**：
-  - `Profile`：ASCII Banner + `cx whoami` 账号概览
-  - `Message`：`cx messages` 会话列表与右侧摘要预览
-  - `Homework`：支持 `/` 实时搜索的 `cx homework --all` 表格 + `cx homework detail --format markdown` 实时渲染
-  - `Course`：三栏联动（课程 → `cx course chapters --quick` → `cx chapter content --format markdown` 正文预览）
 - **交互**：`/` 过滤作业、`c` 复制当前页内容、`v` 在作业页挂起并用 `code` 打开详情。
 - **额外依赖**：登录并将凭据保存在 `~/.chaos/session.json`。
 
