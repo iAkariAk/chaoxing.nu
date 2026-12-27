@@ -1,4 +1,8 @@
-# Chaoxing.nu
+# Chaoxing\.nu
+
+<p align="center">
+    <image src="./assets/logo.svg" width="256" alt="logo" />
+</p>
 
 用 Nushell 查询学习通课程、作业、成绩和课表的非官方命令行客户端。
 
