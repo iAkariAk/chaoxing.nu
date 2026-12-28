@@ -58,6 +58,87 @@ let study_checks = {
             and $offline.1.ctx.index == 1 and $offline.1.ctx.questions.0.text == $one.question.text
             and ($empty | is-empty) and (open -r $out | lines | length) == 1)
     }
+    'study export independent review': {||
+        $env.CX_FIXTURE_QUIZ = true
+        let task = $c | cx course tasks | where kind == quiz | first
+        let q = $ch | cx chapter quizzes | first
+        let rows = $task | cx study export --collect
+        let one = $rows.0
+        let all = [$q $task $ch $c] | cx study export --collect
+        ($task.type == '章节测验' and $task.kind == 'quiz' and ($rows | length) == 1
+            and $rows == $all and $rows == ($ch | cx study export chapter --collect)
+            and $rows == ($c | cx study export course --collect) and $rows == ($q | cx study export quiz --collect)
+            and $one.source == 'quiz' and $one.question.text == '合成题干' and $one.question.options.1.key == 'B'
+            and $one.status == 'graded' and $one.answer == [B] and $one.correct_answer == [A]
+            and $one.analysis == '示例解析' and $one.is_correct? == null and $one.answer_source == 'platform'
+            and ($rows | to json -r) !~ 'quiz_args|ktoken|originJobId|sample')
+    }
+    'study export multi blank review': {||
+        let html = '<div class="TiMu"><div class="Zy_TItle"><div class="clearfix">【填空题】合成题干</div></div>
+            <span>我的答案：</span><p></p>第一空：&nbsp;<p>甲</p>第二空：&nbsp;<p>乙</p>
+            <span>正确答案：</span>第一空：&nbsp;<p>丙</p><span>答案解析：</span><div>解析</div></div>'
+        let row = $html | cx parse homework detail | cx study export | first
+        ($row.source == 'quiz' and $row.answer == [("第一空：甲" + (char nl) + "第二空：乙")]
+            and $row.correct_answer == ['第一空：丙'] and $row.analysis == '解析')
+    }
+    'study export reused quiz in two chapters': {||
+        let first = $ch | merge {work_id: shared job_id: same quiz_args: {}}
+        let second = $first | update chapter_id '13'
+        let kept = [$first $second $first] | study_bank unique-reviews | get chapter_id
+        ($kept == ['12' '13'])
+    }
+    'study export independent guards': {||
+        $env.CX_FIXTURE_QUIZ = true
+        let task = $c | cx course tasks | where kind == quiz | first
+        let checks = [attempt other-class denied] | each {|mode|
+            $env.CX_FIXTURE_QUIZ_REDIRECT = $mode
+            try {
+                $task | cx study export task --collect | ignore
+                false
+            } catch {|e|
+                if $mode == 'denied' { $e.msg =~ 'CX_PERMISSION_DENIED' } else { $e.msg =~ 'CX_UNSUPPORTED' }
+            }
+        }
+        $env.CX_FIXTURE_QUIZ = false
+        (($checks | all {|v| $v }) and ($task | cx study export | is-empty))
+    }
+    'study export scope guards': {||
+        let quiz = $ch | merge {kind: quiz is_job: true job_id: B}
+        let ambiguous = $quiz | insert attachments [
+            {type: work jobid: B property: {workid: '40'}}
+            {type: work jobid: B property: {workid: '41'}}
+        ]
+        $env.CX_FIXTURE_NO_REQUESTS = true
+        let rows = [
+            $ambiguous
+            ($quiz | reject job_id)
+            ($quiz | update kind video)
+            ($quiz | update job_id Z | insert attachments [])
+            ($ch | insert locked true)
+            ($ch | update chapter_id null | insert locked true)
+            ($c | insert exam_id E)
+        ] | cx study export --collect
+        (($rows | is-empty) and ($rows | describe) =~ '^(list|table)')
+    }
+    'study export lazy pagination': {||
+        $env.CX_FIXTURE_HOMEWORK = 'paged-bank'
+        $env.CX_FIXTURE_FIRST_ONLY = true
+        let quiz = $ch | merge {kind: quiz work_id: '40'}
+        let first = $quiz | cx study export quiz | take 1 | collect
+        let failed = try {
+            $quiz | cx study export --collect | ignore
+            false
+        } catch { true }
+        (($first | length) == 1 and $failed)
+    }
+    'study export offline redaction': {||
+        $env.CX_FIXTURE_NO_REQUESTS = true
+        let out = $dir | path join masked-bank.jsonl
+        let detail = {question_items: [{text: '__ACCOUNT__' answer: A}]}
+        let rows = $detail | cx study export homework --redact --output $out --collect
+        (($rows | length) == 1 and $rows.0.question.text != '__ACCOUNT__'
+            and (open -r $out | from json) == $rows.0)
+    }
     'study JSONL paths': {||
         let invalid = $dir | path join other.txt
         let a = try {

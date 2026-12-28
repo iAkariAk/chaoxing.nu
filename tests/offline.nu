@@ -2,6 +2,7 @@
 use cx
 use cx/internal/workers.nu
 use cx/internal/study_browser.nu
+use cx/internal/study_bank.nu
 let base = 'https://mooc1.chaoxing.com'
 let list = $"($base)/list"
 let detail = $"($base)/detail"

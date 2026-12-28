@@ -435,21 +435,39 @@ export def "study stream-export" [
     study_bank wrap $handler $output
 }
 
-# 从课程、作业记录或作业详情逐题导出已有答案。详情输入直接离线处理。
-# 列表只读取带答卷标识的已交作业，跳过活动和待交作业。每份答卷保留整页题目上下文。
-# 每行包含 source、question、ctx 和 status。answer 与 correct_answer 是列表，来源分别见 answer_source 和 correct_answer_source。
-# 只有平台明确公布时才记录正确答案、is_correct 或 analysis。status 可为 submitted、pending_review、graded 或 unknown。
+def export-rows [select_rows: closure, session, timeout, output, collect, redact] {
+    if $output != null {
+        study_bank check-path $output
+        if ($output | path exists) { errors raise '导出目标已存在，请更换路径' }
+        mkdir ($output | path dirname)
+        '' | save $output
+    }
+    $in | each --flatten {|item|
+        $item | privacy stream --preserve false $session false false {
+            do $select_rows $session $timeout $item
+        }
+    } | study_bank unique-reviews | each --flatten {|work|
+        $work | privacy stream $redact $session false ('question_items' not-in $work) {
+            study_bank review $session $timeout $work
+        }
+    } | each {|row|
+        if $output != null { study_bank write $output $row }
+        $row
+    } | if $collect { $in | collect } else { $in }
+}
+
+# 按输入逐题导出已交作业或章节测验答卷，按课程、章节、任务点、测验或作业自动分发。
+# 课程先导出作业，再按学习记录查找独立测验。章节按本章卡片关联，任务点仅支持测验。
+# 独立测验按课程和班级重新核对任务记录，只查看已完成且卡片无冲突的已批阅答卷。
+# 每次只收集当前章节的测验卡片。缺少可靠关联时跳过，权限和非批阅跳转报错，在线答卷按首次出现去重。
+# 作业详情直接离线处理。每行含 source（homework 或 quiz）、question、ctx 和 status。
+# answer 和 correct_answer 分别为实际作答和平台公布的答案列表，至少存在其中一项。整页题目保留在 ctx.questions。
+# 只有明确反馈时才记录 is_correct 或 analysis。status 为 submitted、pending_review、graded 或 unknown。
 # --output 需要新文件路径，下游提前停止时只写出已经消费的题目。
-# 章节和任务点仅用于定位所属课程和班级，导出范围仍是整门课的已交作业。批量输入时请先按这两个标识去重。
-@example '预览首门课程的前五道已答作业题' { cx courses | first | cx study export --redact | take 5 }
-@example '从首个章节定位课程并导出全课作业' {
-    cx courses | first | cx course chapters --quick | first
-    | select course_id class_id | cx study export --output 课程作业.jsonl | length
-}
-@example '为有测验任务点的课程统计已答作业题总数' {
-    cx courses | cx course tasks | where kind == quiz
-    | select course_id class_id | uniq | cx study export | length
-}
+@example '预览首门课程的前五道题' { cx courses | first | cx study export --redact | take 5 }
+@example '按章节导出首门课程的测验答卷' { cx courses | first | cx course chapters --quick | cx study export --output 章节题库.jsonl | length }
+@example '导出已完成的测验任务点' { cx courses | first | cx course tasks | where kind == quiz and completed? == true | cx study export }
+@example '导出首个章节测验的答卷' { cx courses | first | cx course chapters --quick | cx chapter quizzes | first | cx study export }
 @example '仅保留平台已公布正确答案的题目' { cx homework --all | cx study export | where { ($in.correct_answer? | is-not-empty) } }
 @example '导出已交作业' { cx homework --all | cx study export --output 已答作业.jsonl | length }
 @example '从作业详情离线导出' { open --raw review.html | cx parse homework detail | cx study export --collect }
@@ -460,19 +478,70 @@ export def "study export" [
     --collect # 收集全部题目
     --redact # 对导出内容进行脱敏
 ]: [record -> table, table -> table] {
-    if $output != null {
-        study_bank check-path $output
-        if ($output | path exists) { errors raise '导出目标已存在，请更换路径' }
-        mkdir ($output | path dirname)
-        '' | save $output
-    }
-    $in | each --flatten {|item|
-        let online = 'question_items' not-in $item
-        $item | privacy stream $redact $session false $online {
-            study_bank reviews $session $timeout $item
-        }
-    } | each {|row|
-        if $output != null { study_bank write $output $row }
-        $row
-    } | if $collect { $in | collect } else { $in }
+    $in | export-rows {|s t item| study_bank dispatch $s $t $item } $session $timeout $output $collect $redact
+}
+
+# 导出已交作业，或离线提取作业详情中的题目。
+# 输出字段和文件规则见 help cx study export。
+@example '导出已交作业，或离线提取作业详情中的题目' { cx homework --all | cx study export homework --collect }
+export def "study export homework" [
+    --output: path # 同时写入 JSONL 文件
+    --session: record # 本次使用的会话
+    --timeout: duration # 接口请求超时
+    --collect # 收集全部题目
+    --redact # 对导出内容进行脱敏
+]: [record -> table, table -> table] {
+    $in | export-rows {|s t item| study_bank reviews homework $s $t $item } $session $timeout $output $collect $redact
+}
+
+# 按课程和班级导出已交作业和已完成的独立章节测验。
+# 输出字段和文件规则见 help cx study export。
+@example '按课程和班级导出已交作业和已完成的独立章节测验' { cx courses | first | cx study export course --collect }
+export def "study export course" [
+    --output: path # 同时写入 JSONL 文件
+    --session: record # 本次使用的会话
+    --timeout: duration # 接口请求超时
+    --collect # 收集全部题目
+    --redact # 对导出内容进行脱敏
+]: [record -> table, table -> table] {
+    $in | export-rows {|s t item| study_bank reviews course $s $t $item } $session $timeout $output $collect $redact
+}
+
+# 导出本章已交测验，包括未列入作业列表的已批阅测验。
+# 输出字段和文件规则见 help cx study export。
+@example '导出本章已交测验，包括未列入作业列表的已批阅测验' { cx courses | first | cx course chapters --quick | cx study export chapter --collect }
+export def "study export chapter" [
+    --output: path # 同时写入 JSONL 文件
+    --session: record # 本次使用的会话
+    --timeout: duration # 接口请求超时
+    --collect # 收集全部题目
+    --redact # 对导出内容进行脱敏
+]: [record -> table, table -> table] {
+    $in | export-rows {|s t item| study_bank reviews chapter $s $t $item } $session $timeout $output $collect $redact
+}
+
+# 按测验任务点导出已交答卷，跳过非测验任务。
+# 输出字段和文件规则见 help cx study export。
+@example '按测验任务点导出已交答卷，跳过非测验任务' { cx courses | first | cx course tasks | cx study export task --collect }
+export def "study export task" [
+    --output: path # 同时写入 JSONL 文件
+    --session: record # 本次使用的会话
+    --timeout: duration # 接口请求超时
+    --collect # 收集全部题目
+    --redact # 对导出内容进行脱敏
+]: [record -> table, table -> table] {
+    $in | export-rows {|s t item| study_bank reviews task $s $t $item } $session $timeout $output $collect $redact
+}
+
+# 按章节测验查找已批阅答卷或关联已交作业。
+# 输出字段和文件规则见 help cx study export。
+@example '按章节测验查找已批阅答卷或关联已交作业' { cx courses | first | cx course chapters --quick | cx chapter quizzes | cx study export quiz --collect }
+export def "study export quiz" [
+    --output: path # 同时写入 JSONL 文件
+    --session: record # 本次使用的会话
+    --timeout: duration # 接口请求超时
+    --collect # 收集全部题目
+    --redact # 对导出内容进行脱敏
+]: [record -> table, table -> table] {
+    $in | export-rows {|s t item| study_bank reviews quiz $s $t $item } $session $timeout $output $collect $redact
 }

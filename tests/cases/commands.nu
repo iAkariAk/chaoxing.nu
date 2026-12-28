@@ -345,6 +345,41 @@ let cases = {
             and $rows.1.status == 'unconfirmed' and $rows.1.is_correct? == null and $rows.1.correct_answer? == null
             and $rows.2.status == 'not_submitted' and $rows.2.answer? == null and 'event' not-in $rows.0)
     }
+    'study export homework': {||
+        $env.CX_FIXTURE_HOMEWORK = 'bank'
+        let w = cx homework --quick | first
+        let rows = $w | cx study export homework --collect
+        (($rows | length) == 2 and $rows == ([$w $w] | cx study export --collect))
+    }
+    'study export course': {||
+        $env.CX_FIXTURE_HOMEWORK = 'scopes'
+        let rows = cx courses | first | cx study export course --collect
+        (($rows | length) == 4 and $rows == (cx courses | first | cx study export --collect))
+    }
+    'study export chapter': {||
+        $env.CX_FIXTURE_HOMEWORK = 'scopes'
+        let rows = $c | cx course chapters --quick | first | cx study export chapter --collect
+        let empty = $ch | update chapter_id blank | cx study export --collect
+        (($rows | length) == 2 and $rows.0.source == 'quiz' and $rows.0.answer_source == 'platform'
+            and $rows == ($ch | cx study export --collect) and ($empty | is-empty))
+    }
+    'study export task': {||
+        $env.CX_FIXTURE_HOMEWORK = 'scopes'
+        let tasks = $c | cx course tasks --collect
+        let rows = $tasks | cx study export task --collect
+        (($rows | length) == 2 and $rows == ($tasks | cx study export --collect)
+            and ($tasks | where kind == video | cx study export | is-empty))
+    }
+    'study export quiz': {||
+        $env.CX_FIXTURE_HOMEWORK = 'scopes'
+        let q = $ch | cx chapter quizzes | first
+        let rows = $q | cx study export quiz --collect
+        let out = $dir | path join quiz.jsonl
+        let one = [$q $ch] | cx study export --output $out | first
+        (($rows | length) == 2 and $one == $rows.0 and (open -r $out | lines | length) == 1
+            and $rows == ([$q $ch] | cx study export --collect)
+            and ($q | update work_id '999' | cx study export | is-empty))
+    }
     'study export': {||
         $env.CX_FIXTURE_HOMEWORK = 'bank'
         let file = $dir | path join history.jsonl

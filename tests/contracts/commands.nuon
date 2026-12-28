@@ -99,6 +99,11 @@
     'cx study run': 'traversal_stream'
     'cx study resume': 'traversal_stream'
     'cx study stream-export': 'direct_scalar'
+    'cx study export homework': 'traversal_stream'
+    'cx study export course': 'traversal_stream'
+    'cx study export chapter': 'traversal_stream'
+    'cx study export task': 'traversal_stream'
+    'cx study export quiz': 'traversal_stream'
     'cx study export': 'traversal_stream'
     'cx study plan': 'traversal_stream'
 

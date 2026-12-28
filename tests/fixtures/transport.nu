@@ -247,7 +247,7 @@ def fixture [target, method, form, json, headers] {
                 let job = if $page == 1 {
                     {jobId: A, status: 已完成, type: 视频}
                 } else {
-                    {jobId: B, status: 未完成, type: 章节测验}
+                    {jobId: B, status: (if $env.CX_FIXTURE_QUIZ? == true { '已完成' } else { '未完成' }), type: 章节测验}
                 }
                 {
                     data: {
@@ -276,7 +276,11 @@ def fixture [target, method, form, json, headers] {
         }
         '/mooc-ans/knowledge/cards' => {
             if $method != 'GET' { error make {msg: 'expected a read-only card request'} }
-            if $uri.query =~ 'knowledgeid=201(&|$)' {
+            if $env.CX_FIXTURE_QUIZ? != null and $uri.query =~ 'knowledgeid=12(&|$)' and $uri.query =~ 'num=1(&|$)' {
+                '<div class="ans-cc"></div><script>mArg = {"defaults":{"cardid":"beta","ktoken":"sample","cpi":"3"},"attachments":[{"type":"workid","jobid":"B","enc":"sample","property":{"workid":"independent","_jobid":"original"}}]};</script>'
+            } else if $env.CX_FIXTURE_HOMEWORK? == 'scopes' and $uri.query =~ 'knowledgeid=12(&|$)' and $uri.query =~ 'num=1(&|$)' {
+                '<div class="ans-cc"></div><script>mArg = {"defaults":{"cardid":"beta"},"attachments":[{"type":"work","jobid":"B","isPassed":true,"property":{"workId":"40"}}]};</script>'
+            } else if $uri.query =~ 'knowledgeid=201(&|$)' {
                 if $uri.query =~ 'num=0(&|$)' {
                     '<div class="ans-cc"></div><script>mArg = {"defaults":{"cardid":"blank0"},"attachments":[]};</script>'
                 } else if $uri.query =~ 'num=1(&|$)' {
@@ -324,11 +328,42 @@ def fixture [target, method, form, json, headers] {
         '/ananas/status/obj' => { '{"objectid":"obj","filename":"Lecture.mp4","length":1234,"duration":92,"screenshot":"cover.png","http":"https://example.invalid/video","subtitles":["sub.vtt"],"download":"https://example.invalid/file"}' }
         '/ananas/status/sheet' => { '{"filename":"Sheet.pdf","pageCount":2,"pages":["a.png","b.png"],"pdf":"https://example.invalid/preview"}' }
         '/mooc-ans/mooc2/work/all-task' => {
-            if $env.CX_FIXTURE_HOMEWORK? == 'bank' {
-                '<ul class="bottomList"><li data="/work-detail?courseId=001&amp;classId=002&amp;workId=040&amp;answerId=11"><div class="right-content"><p>Report</p><span class="stuStatus">已批阅</span></div></li></ul>'
+            if $env.CX_FIXTURE_HOMEWORK? == 'scopes' {
+                '<ul class="bottomList">
+                <li data="/work-detail?courseId=001&amp;classId=003&amp;workId=040&amp;answerId=12"><div class="right-content"><p>Report</p><span class="stuStatus">已批阅</span></div></li>
+                <li data="/work-detail?courseId=001&amp;classId=002&amp;workId=041&amp;answerId=13"><div class="right-content"><p>Report</p><span class="stuStatus">已批阅</span></div></li>
+                <li data="/work-detail?courseId=001&amp;classId=002&amp;workId=040&amp;answerId=11"><div class="right-content"><p>Report</p><span class="stuStatus">已批阅</span></div></li>
+                </ul>'
+            } else if $env.CX_FIXTURE_HOMEWORK? in [bank paged-bank] {
+                let prefix = if $env.CX_FIXTURE_HOMEWORK == 'paged-bank' { '<script>pageNum:2</script>' } else { '' }
+                $prefix + '<ul class="bottomList"><li data="/work-detail?courseId=001&amp;classId=002&amp;workId=040&amp;answerId=11"><div class="right-content"><p>Report</p><span class="stuStatus">已批阅</span></div></li></ul>'
             } else {
                 let answer = if $env.CX_FIXTURE_HOMEWORK? == 'answer' { '&amp;answerId=11' } else { '' }
                 $"<script>pageNum:2</script><ul class=\"bottomList\"><li data=\"/task?courseId=001&amp;classId=002&amp;workId=040($answer)\"><div class=\"right-content\"><p>Report</p><span class=\"stuStatus\">待批阅</span><span class=\"courseName\">Algebra</span><div class=\"time\">剩余218小时25分钟</div></div></li></ul>"
+            }
+        }
+        '/mooc-ans/api/work' | '/mooc-ans/workHandle/handle' => {
+            let start = $path == '/mooc-ans/api/work'
+            if $start and ($uri.query !~ 'originJobId=original' or $uri.query !~ 'needRedirect=true' or $uri.query !~ 'skipHeader=true') {
+                error make {msg: 'missing quiz context'}
+            }
+            let endpoint = if $start { 'workHandle/handle' } else {
+                match $env.CX_FIXTURE_QUIZ_REDIRECT? {
+                    attempt => 'work/start'
+                    _ => 'work/selectWorkQuestionYiPiYue'
+                }
+            }
+            let class = if $env.CX_FIXTURE_QUIZ_REDIRECT? == 'other-class' { '999' } else { '002' }
+            let target = $"/mooc-ans/($endpoint)?workId=independent&courseId=001&clazzId=($class)&knowledgeid=12&jobid=B"
+            return {status: 302 headers: {response: [{name: Location value: $target}]} body: ''}
+        }
+        '/mooc-ans/work/selectWorkQuestionYiPiYue' => {
+            if $env.CX_FIXTURE_QUIZ_REDIRECT? == 'denied' { '<p>没有此页面访问权限</p>' } else {
+                '<div class="TiMu"><div class="Zy_TItle"><i>1.</i><div class="clearfix"><span>【单选题】</span>合成题干</div></div>
+                 <ul class="Zy_ulTop"><li><i>A、</i><a>甲</a></li><li><i>B、</i><a>乙</a></li></ul>
+                 <span class="fl">我的答案：</span><div class="fl">B</div>
+                 <span class="fl">正确答案：</span><div class="fl">A</div>
+                 <span class="fl">答案解析：</span><div class="fl">示例解析</div></div>'
             }
         }
         '/work-detail' => {

@@ -285,6 +285,7 @@ export def fetch [
     --json
     --headers: record
     --inspect
+    --redirect-allowed: closure # 限制自动跳转，拒绝时不访问目标地址
     --no-retry
     --url-span: record<start: int, end: int>
 ] {
@@ -328,8 +329,12 @@ export def fetch [
         }
         if $r.status in [301 302 303 307 308] {
             let link = $r.headers.response | where name =~ '(?i)^location$' | first | get value
+            let next = absolute $target $link
+            if $redirect_allowed != null and not (do $redirect_allowed $next $i) {
+                errors raise 'CX_UNSUPPORTED 跳转目标不在允许的只读范围内'
+            }
             $history = ($history | append {url: $target status: $r.status})
-            $target = (absolute $target $link)
+            $target = $next
             if $r.status not-in [307 308] { $post = false }
             continue
         }

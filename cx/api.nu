@@ -404,6 +404,7 @@ export def "parse listing" [
 #
 # questions 只含题干。question_items 包含每题的可用字段，完整响应还会用于解析相对图片地址。
 @example '解析本地保存的作业详情' { open --raw homework-detail.html | cx parse homework detail }
+@example '离线提取已批阅章节测验的题目' { open --raw quiz-review.html | cx parse homework detail | get question_items }
 @example '将本地作业详情转成 Markdown' { open --raw homework-detail.html | cx parse homework detail --format markdown }
 export def "parse homework detail" [
     --format: string@[structured markdown] = 'structured' # 结构化详情或 Markdown

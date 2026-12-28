@@ -274,6 +274,43 @@ def question [node, index, base] {
     $item | merge ($media | compact --empty)
 }
 
+# 独立章节测验将答案标签和内容放在相邻节点中，题面和反馈必须分别读取。
+def quiz-question [node, index, base] {
+    let title = first-text $node ['.Zy_TItle .clearfix' '.Zy_TItle']
+    if ($title | is-empty) { errors raise 'CX_PARSE_ERROR 章节测验缺少题干' }
+    let header = $title | parse -r '^\s*(?:\d+[.、．]?)?\s*【(?<kind>[^】]+)】\s*(?<stem>[\s\S]*)' | get -o 0
+    let choices = $node | query web -q '.Zy_ulTop li' -m | each {|li|
+        let key = label $li i | default '' | str trim -c '.' | str trim -c '、' | str trim -c '．'
+        let text = label $li a | default ''
+        {key: $key text: $text images: (images $li img $base)}
+    }
+    let pairs = $node | parse -r '(?is)<span\b[^>]*>\s*(?<key>我的答案|正确答案|答案解析)\s*[:：]\s*</span>\s*<div\b[^>]*>(?<value>.*?)</div>'
+        | each {|pair| {key: $pair.key value: (html-text $pair.value | str trim)} }
+    let field = {|k|
+        let value = $pairs | where key == $k | get value | str join (char nl) | str trim
+        if $value != '' or $header.kind? != '填空题' or $k == '答案解析' { return $value }
+        # 多空题的标签与段落相邻，保留空号，不串入正确答案或解析。
+        let section = $node | split row -r ('<span\b[^>]*>\s*' + $k + '\s*[:：]\s*</span>') | get -o 1 | default ''
+            | split row -r '<span\b[^>]*>\s*(?:我的答案|正确答案|答案解析)\s*[:：]' | first
+        $section | parse -r '(?s)(?<slot>第[一二三四五六七八九十百零0-9]+空)[:：](?:&nbsp;|\s)*<p\b[^>]*>(?<value>.*?)</p>'
+            | each {|v|
+                let text = html-text $v.value | str trim
+                if $text != '' { $"($v.slot)：($text)" }
+            } | str join (char nl)
+    }
+    {
+        number: ($index + 1)
+        type: $header.kind?
+        text: ($header.stem? | default $title | str trim)
+        options: ($choices | each {|o| $"($o.key). ($o.text)" })
+        option_items: $choices
+        images: (images $node '.Zy_TItle img' $base)
+        answer: (do $field 我的答案)
+        correct_answer: (do $field 正确答案)
+        analysis: (do $field 答案解析)
+    } | compact --empty
+}
+
 # 批阅页正文只包含题干和选项，避免把答案、分数、弹窗和脚本拼入题干。
 export def homework-detail [html, base] {
     if $html =~ '^\s*[\[{]' {
@@ -286,8 +323,13 @@ export def homework-detail [html, base] {
     let title = label $h '.mark_title' | default (label $h '.work-title') | default (label $h h1)
     let head = label $h '.infoHead' | default ''
     let max = $head | parse -r '满分\s*[:：]?\s*(?<n>\d+(?:\.\d+)?)' | get -o 0.n
-    let items = $h | query web -q '.questionLi,.question-item' -m | enumerate | each {|p| question $p.item $p.index $base }
-    let marking = ($items | is-not-empty) and $h =~ 'mark_name|fanyaMarking'
+    let quiz = $h =~ 'Zy_TItle' and $h =~ '我的答案|正确答案'
+    let items = if $quiz {
+        $h | query web -q '.TiMu' -m | enumerate | each {|p| quiz-question $p.item $p.index $base }
+    } else {
+        $h | query web -q '.questionLi,.question-item' -m | enumerate | each {|p| question $p.item $p.index $base }
+    }
+    let marking = ($items | is-not-empty) and ($quiz or $h =~ 'mark_name|fanyaMarking')
     let text = if $marking {
         $items | each {|q| [$q.text? $q.material?] | append ($q.options? | default []) | compact --empty | str join (char nl) } | str join ((char nl) + (char nl))
     } else {
@@ -302,6 +344,7 @@ export def homework-detail [html, base] {
         description: (if not $marking and ($items | is-not-empty) { $text })
         questions: ($items | each {|q| $q.text? | default '' })
         question_items: $items
+        review_source: (if $quiz { "quiz" })
         score: (score (label $h '.resultNum'))
         max_score: (score $max)
     }

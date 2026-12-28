@@ -301,7 +301,7 @@ export def extract [card] {
          source: chapter path: ($card.name? | default $card.chapter_id?) parent_id: $card.parent_id? card_id: ($card.card_id? | default $card.defaults?.cardid?)
          name: $label type: $t kind: $k extension: $ext object_id: $id
          size: (try { $p.size? | default $a.size? | into int | into filesize })
-         text: $a.text? pages: (try { $p.pagenum? | into int }) work_id: ($p.workid? | default $a.workid?)
+         text: $a.text? pages: (try { $p.pagenum? | into int }) work_id: ($p.workid? | default $p.workId? | default $a.workid? | default $a.workId?)
          href: ($p.url? | default --empty $a.url? | default --empty $img.url?)
          downloadable: (($p.url? | default --empty $a.url? | default --empty $img.url?) | is-not-empty)
          raw: $a} | merge (jobs resolve $card $a)
@@ -339,7 +339,9 @@ export def "chapter attachments" [
     }
 }
 
-# 列出课程任务点。
+# 列出课程任务点。kind 是统一的英文类别，type 保留平台原值，统计中通常为中文。
+# --from-cards 使用附件类型，type 可能是 workid、video 等。筛选测验请使用 kind == quiz。
+@example '对照测验的统一类别与平台类型' { cx courses | first | cx course tasks | where kind == quiz | select kind type }
 @example '按类型统计首门课程的任务点数量' { cx courses | first | cx course tasks | group-by kind --to-table | update items { length } }
 @example '从卡片中列出视频任务点' { cx courses | first | cx course tasks --from-cards | where kind == video }
 @example '筛选未完成的任务点' { cx courses | first | cx course tasks | where completed? == false }
@@ -363,7 +365,7 @@ export def "course tasks" [
         $rows | each --flatten {|ch|
             $ch.jobs | each {|j|
                 let k = match $j.type { 视频 => 'video', 章节测验 => 'quiz', 文档 => 'document', 音频 => 'audio', 讨论 => 'discussion', _ => 'other' }
-                $j | merge {course_id: $ch.course_id class_id: $ch.class_id course_name: $ch.course_name
+                $j | merge {course_id: $ch.course_id class_id: $ch.class_id course_name: $ch.course_name cpi: $ch.cpi?
                     parent_id: $ch.parent_id parent_source: $ch.parent_source kind: $k is_job: true
                     completed_source: (if $j.completed != null { 'report' })}
             }
