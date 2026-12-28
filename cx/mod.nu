@@ -15,7 +15,7 @@ export use course_catalog.nu [
 ]
 export use courseware.nu ["course materials" "chapter cards" "chapter attachments" "course tasks"]
 export use chapter_content.nu "chapter content"
-export use resources.nu ["resource metadata" "course resources" "download url" download]
+export use resources.nu ["resource summaries" "resource metadata" "course resources" "download url" download]
 export use pages.nu *
 export use media.nu *
 
@@ -92,6 +92,8 @@ export use calendar.nu *
 # 已有环境设置优先，1 表示按需串行读取。
 export-env {
     $env.CX_HEADED = ($env.CX_HEADED? | default false)
+    $env.CX_POOL = ($env.CX_POOL? | default true)
+    $env.CX_CACHE = ($env.CX_CACHE? | default true)
     $env.CX_THREAD = ($env.CX_THREAD? | default 3)
 }
 export use presentation.nu *

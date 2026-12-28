@@ -1,4 +1,49 @@
 let cards_checks = {
+    'automatic traversal stops exactly at end marker': {||
+        let counter = $dir | path join (random uuid)
+        $env.CX_FIXTURE_CARD_COUNTER = $counter
+        let cards = $ch | cx chapter cards --collect
+        let after = open -r $counter | str length
+        let brief = $c | cx course resources --quick --source chapter --collect
+        let total = open -r $counter | str length
+        $cards.card_index == [0 1] and $after == 3 and $total == 6 and ($brief | length) == 1
+    }
+    'resource projection equals full attachments': {||
+        let chapters = $c | cx course chapters --quick --collect
+        let reference = $chapters | cx chapter attachments --collect | where {|row| $row.object_id? != null }
+        let optimized = $c | cx course resources --quick --source chapter --collect
+        $reference == $optimized
+    }
+    'card cache bypass preserves prior entry': {||
+        let counter = $dir | path join (random uuid)
+        $env.CX_FIXTURE_OLD_ROUTE = $counter
+        let chapter = $ch | update course_id bypass
+        $chapter | cx chapter cards --pool --index 0 | ignore
+        $chapter | cx chapter cards --pool --no-cache --index 0 | ignore
+        with-env {CX_CACHE: false} { $chapter | cx chapter attachments --pool --index 0 | ignore }
+        $chapter | cx chapter cards --pool --index 0 | ignore
+        $chapter | cx chapter cards --pool --refresh | ignore
+        (open -r $counter) == 'xxxx' and (cx config).cache
+    }
+    'explicit card indexes stop after first requested page': {||
+        $env.CX_FIXTURE_FIRST_ONLY = true
+        let first = $ch | cx chapter cards --indexes [0 1 2] | first
+        $first.card_index == 0
+    }
+    'explicit card indexes preserve order in parallel': {||
+        $env.CX_THREAD = 3
+        let results = $ch | cx chapter cards --indexes [2 1 0 1] --raw --collect
+        ($results | length) == 3 and $results.0 =~ 'mArg = \$mArg' and $results.1 =~ 'beta' and $results.2 =~ 'alpha'
+    }
+    'legacy cards reuse route and preserve manual pool scope': {||
+        let counter = $dir | path join (random uuid)
+        $env.CX_FIXTURE_OLD_ROUTE = $counter
+        let chapter = $ch | update course_id legacy
+        let first = $chapter | cx chapter cards --pool | get card_index
+        let second = $chapter | cx chapter cards --pool --indexes [1 0 1] --collect
+        let other = $chapter | update class_id other | cx chapter cards --pool --index 0 | length
+        $first == [0 1] and $second.card_index == [1 0] and $other == 1 and (open -r $counter) == 'xx' and $env.CX_INTERNAL_POOL? == null
+    }
     'numeric identifiers in raw JSON': {||
         let s = {
             cookie: '_uid=__NUMERIC__'

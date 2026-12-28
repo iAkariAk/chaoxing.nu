@@ -1,3 +1,4 @@
+use cache.nu
 use errors.nu
 
 def attr [html, css, key] {
@@ -30,17 +31,17 @@ def courses [h] {
         }
     } else { $nodes }
     let data = $items | each {|item|
-        let url = attr $item 'a[href*="courseid" i],a[href*="stucoursemiddle"]' href | default (attr $item 'a[href]' href)
+        let url = attr $item 'a[href*="courseid" i],a[href*="stucoursemiddle"]' href | default { attr $item 'a[href]' href }
         if $url != null and $url !~ '^javascript:' {
-            let name = attr $item '.course-name[title],h3 span[title],h3 a[title]' title | default (preferred-label $item ['.course-name' 'h3' 'a'])
-            let teacher = label $item '.teacher,.teacher-name,.course-teacher' | default --empty (
-                attr $item '.course-info p.color3[title]' title | default (label $item '.course-info p.color3')
-            )
+            let name = attr $item '.course-name[title],h3 span[title],h3 a[title]' title | default { preferred-label $item ['.course-name' 'h3' 'a'] }
+            let teacher = label $item '.teacher,.teacher-name,.course-teacher' | default --empty {
+                attr $item '.course-info p.color3[title]' title | default { label $item '.course-info p.color3' }
+            }
             let period = label $item '.course-info p' | parse -r '开课时间\s*[:：]?\s*(?<start>\d{4}[-./]\d{1,2}[-./]\d{1,2}).*?(?<end>\d{4}[-./]\d{1,2}[-./]\d{1,2})' | get -o 0
             let status = label $item '.course-status,.course-state,.not-open-tip' | default --empty null
             {url: $url name: $name teacher: $teacher
              start_date: $period.start? end_date: $period.end?
-             cover: (attr $item 'img' data-src | default (attr $item 'img' src))
+             cover: (attr $item 'img' data-src | default { attr $item 'img' src })
              semester: (label $item '.semester,.term,.course-semester' | default --empty null) status: $status}
         }
     } | uniq-by url
@@ -48,40 +49,98 @@ def courses [h] {
     $data
 }
 
-def chapters [h] {
+# 只复用完全匹配的目录结构，原始 HTML、进度和临时参数不进入缓存。
+def chapter-layout [unit, items] {
+    let title = attr $unit '.catalog_name span[title]' title
+    let attrs = $unit | query web -q '.chapter_item' -a [onclick id title data-parent-id parentid]
+    let rows = $items | enumerate | each {|pair|
+        let node = $pair.item
+        let fields = $attrs | get $pair.index
+        let id = $fields.onclick | parse -r 'toOld\(\D*\d+\D+(?<id>\d+)' | get -o 0.id | default {
+            $fields.id | parse -r '^cur(?<id>\d+)$' | get -o 0.id
+        }
+        let number = label $node '.catalog_sbar'
+        if $id != null or $number != '' or $node =~ 'icon-dingshi' {
+            let name = $fields.title | default --empty { label $node '.catalog_name' | str replace $number '' | str trim }
+            let explicit = $fields.data-parent-id | default --empty $fields.parentid | default --empty null
+            {position: $pair.index chapter_id: $id name: $name number: $number level: ($number | split row '.' | length)
+             parent_id: (if ($explicit | default '') =~ '^[1-9]\d*$' and $explicit != $id { $explicit })}
+        }
+    }
+    # 同编号只看前两次出现的位置，后续重复不能影响前面的章节。
+    let numbers = $rows | enumerate | group-by { get item.number }
+    let indexed = $rows | enumerate | each {|pair|
+        let row = $pair.item
+        let parent = $row.number | split row '.' | drop 1 | str join '.'
+        let pid = $row.parent_id | default {
+            if $parent != '' {
+                let matches = $numbers | get -o $parent
+                if $matches != null and $matches.0.index < $pair.index and ($matches.1?.index? == null or $matches.1.index >= $pair.index) {
+                    $matches.0.item.chapter_id
+                }
+            }
+        }
+        $row | merge {index: $pair.index parent_id: $pid parent_source: (if $row.parent_id != null { 'html' } else if $pid != null { 'number' })}
+    }
+    {name: $title children: $indexed}
+}
+
+# 只拼接已经选中的节点，避免把单元外的统计误配给最后一章。
+# 嵌套章节点无法按顺序归属，回退到逐节点选择。
+def chapter-counts [items] {
+    let markup = $items | str join
+    if $markup !~ 'knowledgeJob(?:Count|Total)' { return [] }
+    let attrs = $markup | query web -q '.chapter_item,input.knowledgeJobCount,input.knowledgeJobTotalCount,input.knowledgeJobTotal' -a [class value]
+    let grouped = $attrs | append [null] | generate {|item state|
+        if $item == null or $item.class =~ '(?:^|\s)chapter_item(?:\s|$)' {
+            {out: $state next: {}}
+        } else if $item.value == '' { {next: $state} } else {
+            let pending = if $item.class =~ '\bknowledgeJobCount\b' { $state | upsert pending ($state.pending? | default $item.value) } else { $state }
+            let both = if $item.class =~ '\bknowledgeJobTotal(?:Count)?\b' { $pending | upsert total ($pending.total? | default $item.value) } else { $pending }
+            {next: $both}
+        }
+    } {} | skip 1
+    if ($grouped | length) == ($items | length) { $grouped }
+}
+
+def chapters [h, layout] {
     let units = $h | query web -q '.chapter_unit' -m
     let groups = if ($units | is-empty) { [$h] } else { $units }
     if $h !~ 'chapter_item|暂无章节|暂无目录' { errors raise '未识别章节页面' }
-    $groups | each {|unit|
-        let title = attr $unit '.catalog_name span[title]' title
-        let items = $unit | query web -q '.chapter_item' -m
-        let rows = $items | each {|node|
-            let click = attr $node '.chapter_item' onclick | default ''
-            let id = $click | parse -r 'toOld\(\D*\d+\D+(?<id>\d+)' | get -o 0.id | default (
-                attr $node '.chapter_item' id | default '' | parse -r '^cur(?<id>\d+)$' | get -o 0.id
-            )
-            let number = label $node '.catalog_sbar'
-            if $id != null or $number != '' or $node =~ 'icon-dingshi' {
-                let name = attr $node '.chapter_item' title | default (label $node '.catalog_name' | str replace $number '' | str trim)
-                let pending = attr $node 'input.knowledgeJobCount' value | try-int | default (
-                    if $node =~ '\bicon_yiwanc\b' and $node =~ '已完成' { 0 }
-                )
-                let total = attr $node 'input.knowledgeJobTotalCount,input.knowledgeJobTotal' value | try-int
-                let completed = if $total != null and $pending != null { $total - $pending }
-                let explicit = attr $node '.chapter_item' data-parent-id | default (attr $node '.chapter_item' parentid)
-                {chapter_id: $id name: $name number: $number level: ($number | split row '.' | length)
-                 parent_id: (if ($explicit | default '') =~ '^[1-9]\d*$' and $explicit != $id { $explicit })
-                 locked: ($id == null or $node =~ 'icon-dingshi') unfinished: $pending total: $total completed: $completed}
+    # 只剔除独立的进度输入框。标题、层级、顺序以及无法识别的标记变化仍使缓存失效。
+    let fingerprint = if $layout != null {
+        $groups | each {|unit|
+            $unit | str replace -ar '<input\b[^<>]* class="knowledgeJob(?:Count|TotalCount|Total)"[^<>]*>' '' | hash sha256
+        } | str join | hash sha256
+    }
+    let saved = if $layout != null { cache recall $layout }
+    let hit = $saved != null and $saved.fingerprint? == $fingerprint
+    let nodes = $groups | each {|unit| {items: ($unit | query web -q '.chapter_item' -m)} }
+    let structure = if $hit { $saved.groups } else {
+        let parsed = $groups | zip $nodes | each {|pair| chapter-layout $pair.0 $pair.1.items }
+        if $layout != null { cache retain $layout chapters {fingerprint: $fingerprint groups: $parsed} }
+        $parsed
+    }
+    $structure | zip $nodes | each {|pair|
+        let items = $pair.1.items
+        let counts_by_pos = chapter-counts $items
+        let rows = $pair.0.children | each {|row|
+            let node = $items | get $row.position
+            let counts = if $counts_by_pos != null { $counts_by_pos | get -o $row.position } else {
+                {pending: (attr $node 'input.knowledgeJobCount' value)
+                 total: (attr $node 'input.knowledgeJobTotalCount,input.knowledgeJobTotal' value)}
+            }
+            let pending = $counts.pending? | try-int | default {
+                if $node =~ '\bicon_yiwanc\b' and $node =~ '已完成' { 0 }
+            }
+            let total = $counts.total? | try-int
+            let completed = if $total != null and $pending != null { $total - $pending }
+            $row | reject position | merge {
+                locked: ($row.chapter_id == null or $node =~ 'icon-dingshi')
+                unfinished: $pending total: $total completed: $completed
             }
         }
-        let indexed = $rows | enumerate | each {|pair|
-            let row = $pair.item
-            let parent = $row.number | split row '.' | drop 1 | str join '.'
-            let candidates = if $parent != '' { $rows | first $pair.index | where number == $parent } else { [] }
-            let pid = $row.parent_id | default (if ($candidates | length) == 1 { $candidates.0.chapter_id })
-            $row | merge {index: $pair.index parent_id: $pid parent_source: (if $row.parent_id != null { 'html' } else if $pid != null { 'number' })}
-        }
-        {name: $title children: $indexed}
+        {name: $pair.0.name children: $rows}
     }
 }
 
@@ -93,7 +152,8 @@ def try-int [] {
 }
 
 def materials [h] {
-    let items = $h | query web -q '[onclick*="toOpen("]' -a onclick | each {|call|
+    let calls = if $h =~ 'toOpen|&#' { $h | query web -q '[onclick*="toOpen("]' -a onclick } else { [] }
+    let items = $calls | each {|call|
         let m = $call | parse -r "toOpen\\(\\s*'(?<name>[^']*)'\\s*,\\s*'(?<type>[^']*)'\\s*,\\s*'?(?<data_id>\\d+)'?\\s*,(?<tail>.*)" | get -o 0
         if $m != null {
             let enc = $m.tail | parse -r "^(?:[^,]*,){6}\\s*'(?<enc>[^']*)'" | get -o 0.enc | default ''
@@ -102,22 +162,27 @@ def materials [h] {
         }
     } | uniq-by data_id
     let objects = $h | query web -q '.dataBody_td, [objectid][dataname]' -m | each {|node|
-        let oid = attr $node '[objectid]' objectid
-        let t = attr $node '[type]' type | default 'object' | str lowercase
-        let id = attr $node '[dataid]' dataid | default (attr $node '.dataBody_td' id)
-        let raw = attr $node '[dataname]' dataname | default $oid
+        # 一次查询保留后代节点顺序。每个属性仍取第一个非空值。
+        let attrs = $node | query web -q '.dataBody_td,[objectid],[type],[dataid],[dataname],[enc]' -a [class id objectid type dataid dataname enc]
+        let oid = $attrs | where objectid != '' | get -o 0.objectid
+        let t = $attrs | where type != '' | get -o 0.type | default 'object' | str lowercase
+        let id = $attrs | where dataid != '' | get -o 0.dataid | default {
+            $attrs | where class =~ '(?:^|\s)dataBody_td(?:\s|$)' and id != '' | get -o 0.id
+        }
+        let raw = $attrs | where dataname != '' | get -o 0.dataname | default $oid
         let name = try { $raw | url decode } catch { $raw }
-        let size = label $node '.dataBody_size_stu,.dataBody_size,.size'
+        let size = if $node =~ 'size' { label $node '.dataBody_size_stu,.dataBody_size,.size' } else { '' }
         let folder = $t in [afolder folder]
         if $raw != null and ($id != null or $oid != null) and $t != 'tch-courseware' {
             {name: $name type: (if $folder { 'afolder' } else { $t })
-             data_id: $id enc: (attr $node '[enc]' enc | default '') object_id: $oid size_text: $size}
+             data_id: $id enc: ($attrs | where enc != '' | get -o 0.enc | default '') object_id: $oid size_text: $size}
         }
     }
     if ($items | is-not-empty) {
-        let ids = $items | get data_id
+        let ids = $items | group-by data_id
+        let by_id = $objects | where data_id != null | group-by data_id
         return ($items | each {|item|
-            let meta = $objects | where data_id == $item.data_id | get -o 0
+            let meta = $by_id | get -o $item.data_id | get -o 0
             if $meta == null { $item } else { $item | merge ($meta | select object_id size_text) }
         } | append ($objects | where {|o| $o.data_id != null and $o.data_id not-in $ids }))
     }
@@ -158,7 +223,7 @@ def listing [h] {
     $result
 }
 
-export def decode [mode: string] {
+export def decode [mode: string, --layout: string] {
     let h = $in | collect | into string
     match $mode {
         next => {
@@ -209,7 +274,7 @@ export def decode [mode: string] {
              })
             }
         }
-        chapters => { chapters $h }
+        chapters => { chapters $h $layout }
         materials => { materials $h }
         listing => { listing $h }
         count => {

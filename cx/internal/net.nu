@@ -1,3 +1,5 @@
+use pacing.nu
+use cache.nu
 use session.nu
 use errors.nu
 
@@ -41,9 +43,12 @@ export def retry-policy [no_retry: bool = false] {
     }
 }
 
-export def parse-page [mode: string, html: string] {
+export def parse-page [mode: string, html: string, --layout: string] {
     try {
-        $html | html decode $mode
+        let start = if $env.CX_INTERNAL_TIMING? != null { date now }
+        let rows = $html | html decode $mode --layout $layout
+        if $start != null { pacing stage parse $start }
+        $rows
     } catch {|e|
         errors raise $"CX_PARSE_ERROR ($mode) ($e.msg)"
     }
@@ -165,6 +170,27 @@ export def headers [s: record, url: string, ref: string] {
     }
 }
 
+export def pool-enabled []: nothing -> bool {
+    let raw = $env.CX_POOL? | default true
+    if ($raw | describe) in [bool string int] {
+        match ($raw | into string | str trim | str lowercase) {
+            '1' | 'true' | 'yes' | 'on' => { return true }
+            '0' | 'false' | 'no' | 'off' => { return false }
+        }
+    }
+    errors raise 'CX_CONFIG_ERROR CX_POOL 请设为 true 或 false'
+}
+
+# Nu 的共享客户端只在初始化时读取重定向策略。外层命令建立手动跳转的池，
+# 内层调用沿用同一决定；不能假定之前其他命令留下的全局池仍然安全。
+export def --env configure-pool [enable: bool, disable: bool] {
+    if $enable and $disable { errors raise 'CX_CONFIG_ERROR --pool 和 --no-pool 不能同时使用' }
+    if not $enable and not $disable and ($env.CX_INTERNAL_POOL? | describe) == 'bool' { return }
+    let active = $enable or (not $disable and (pool-enabled))
+    if $active and $env.CX_INTERNAL_POOL? != true { http pool -e -R manual }
+    $env.CX_INTERNAL_POOL = $active
+}
+
 export def transport [
     target: string
     method: string
@@ -175,10 +201,11 @@ export def transport [
 ] {
 
     # CX_TRANSPORT_START
+    let pooled = $env.CX_INTERNAL_POOL? == true
     if $method == 'POST' {
         let type = if $json { 'application/json' } else { 'application/x-www-form-urlencoded' }
         try {
-            http post -f -r -e -R manual -m $timeout -H $h -t $type $target $form
+            http post --pool=$pooled -f -r -e -R manual -m $timeout -H $h -t $type $target $form
         } catch {
             {
                 status: null
@@ -190,7 +217,7 @@ export def transport [
         }
     } else {
         try {
-            http get -f -r -e -R manual -m $timeout -H $h $target
+            http get --pool=$pooled -f -r -e -R manual -m $timeout -H $h $target
         } catch {
             {
                 status: null
@@ -218,6 +245,11 @@ def retry-after-wait [headers] {
     } catch { null }
 }
 
+# 同一批任务共用已校验的配置。POST 和禁止重试的请求仍由调用点限制次数。
+export def --env prepare-requests [] {
+    $env.CX_INTERNAL_REQUESTS = {retry: (retry-policy) limit: (pacing host-limit)}
+}
+
 export def send-once [
     s: record
     target: string
@@ -229,7 +261,7 @@ export def send-once [
     --retry
     --phase: string = 'request'
 ] {
-    let policy = retry-policy (not $retry)
+    let policy = $env.CX_INTERNAL_REQUESTS?.retry? | default { retry-policy (not $retry) }
     let max_n = if $retry and $method == 'GET' { $policy.retries } else { 0 }
     for attempt in 0..$max_n {
         if $s.debug? == true and $env.CX_REDACT_OUTPUT? != true {
@@ -240,13 +272,21 @@ export def send-once [
             }
             print -e $"[cx] ($phase) attempt=($attempt + 1)/($max_n + 1) ($method) ($host)"
         }
-        let started = if $s.debug? == true { date now }
-        let r = transport $target $method $form $json $h $timeout
+        let timing = $env.CX_INTERNAL_TIMING?
+        let started = if $s.debug? == true or $timing != null { date now }
+        let r = pacing request $target {
+            if $timing == null { return (transport $target $method $form $json $h $timeout) }
+            let granted = date now
+            let response = transport $target $method $form $json $h $timeout
+            pacing measure $timing $attempt ((date now) - $granted) ($granted - $started)
+            $response
+        }
         if $s.debug? == true {
             let label = if $r.status? == null { 'error' } else { $"HTTP ($r.status)" }
             print -e $"[cx] ($phase) attempt=($attempt + 1) ($label) ((date now) - $started)"
         }
         let status = $r.status?
+        if $status == 429 { pacing limited ($target | url parse | get host) }
         let retryable = ($status == null) or ($status in [429 502 503 504])
         if $retryable and $attempt < $max_n {
             let wait = if $status == 429 {
@@ -423,13 +463,18 @@ export def paginate [
     all
     xhr
     handler
+    --route: record
     --page-span: record<start: int, end: int>
 ] {
     let links = if ($urls | describe) == 'string' { [$urls] } else { $urls }
+    let candidates = if $route == null { $links } else { cache preferred $s $route.kind $route.id $links }
     pages {page: $page, all: $all, page_span: $page_span} null --cursor {|i link|
-        let result = attempt (if $link == null { $links } else { [$link] }) {|url|
+        let result = attempt (if $link == null { $candidates } else { [$link] }) {|url|
             let res = fetch $s $url $ref --xhr=$xhr
             let rows = if $i >= $page { do $handler $res } else { [] }
+            if $route != null and $link == null and ($url != $candidates.0 or ($env.CX_INTERNAL_REFRESH? == true and $url == $links.0)) {
+                cache remember $s $route.kind $route.id $links $url
+            }
             {res: $res, rows: $rows}
         }
         let res = $result.res

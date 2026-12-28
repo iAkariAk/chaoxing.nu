@@ -1,4 +1,15 @@
 let cases = {
+    'cache info': {||
+        let stats = cx cache info
+        $stats.enabled and $stats.capacity == 1000 and $stats.ttl == 30min
+    }
+    'cache clear': {||
+        $env.CX_CACHE_DIR = ($dir | path join (random uuid))
+        cx resource metadata obj | ignore
+        let before = cx cache info
+        let cleared = cx cache clear --type metadata
+        $before.entries.0.n == 1 and $cleared.removed == 1 and ((cx cache info).entries | is-empty)
+    }
     'parse detail': {||
         let page = '<h1>Test</h1><article>Body</article><time datetime="2026-01-01"></time><a download href="/f">F</a>'
         let r = $page | cx parse detail notice --base $base
@@ -109,6 +120,10 @@ let cases = {
         ($x | length) == 2 and $x.1.path == 'Pages' and $x.1.size == 2mb
     }
     'course resources': {|| ($c | cx course resources | get source) == [material chapter] }
+    'resource summaries': {||
+        let input = [{object_id: obj}]
+        ($input | cx resource summaries | describe --no-collect) == stream and ($input | cx resource summaries --collect | get size) == [1234b]
+    }
     'resource metadata': {||
         let x = cx resource metadata obj
         ($x | describe --no-collect) =~ '^record' and $x.duration == 92sec and $x.size == 1234b and $x.downloadable
@@ -172,6 +187,11 @@ let cases = {
         | get 0.name
     ) == 'Group' }
     'parse chapters': {|| (cx api chapters $c | cx parse chapters | get 0.children.0.name) == 'Lesson' }
+    'parse nested material attributes': {||
+        let html = '<div class="x dataBody_td" id="22"><b type="pdf" dataname="D.pdf"></b><i objectid="obj" enc="e"></i></div>'
+        let item = $html | cx parse materials | first
+        $item.name == 'D.pdf' and $item.object_id == 'obj' and $item.enc == 'e' and $item.data_id == '22'
+    }
     'parse materials': {|| (
         cx api materials --collect $c --folder '9'
         | cx parse materials
@@ -250,6 +270,22 @@ let cases = {
     'drive detail': {||
         let r = cx drive detail --collect --url $detail
         $r.name == 'Item' and $r.text == 'Body'
+    }
+    'mode': {||
+        let before = cx mode
+        let ok = [
+            [name threads jobs hosts];
+            [low 1 1 1]
+            [normal 3 1 32]
+            [fast 6 2 32]
+            [ultra 32 32 32]
+            [default 3 1 32]
+        ] | all {|item|
+            let result = cx mode $item.name
+            let actual = cx config | select mode threads download_jobs host_threads
+            $result == $actual and (cx mode) == $actual and $actual.threads == $item.threads and $actual.download_jobs == $item.jobs and $actual.host_threads == $item.hosts and (workers download-width) == $item.jobs
+        }
+        $before.mode == 'normal' and $ok
     }
     'config': {||
         $env.CX_FIXTURE_NO_REQUESTS = true

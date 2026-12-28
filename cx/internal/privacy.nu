@@ -191,7 +191,7 @@ export def dispatch [
         let input = $in
         if ($input | describe) =~ '^(list|table)' {
             $input | output --preserve=$preserve $enabled $session $person $online {
-                $in | workers map --bulk $action
+                $in | workers map --ready --serial=(($input | length) == 1) $action
             }
         } else {
             $input | output --preserve=$preserve $enabled $session $person $online $action
@@ -224,7 +224,7 @@ export def stream [
         let input = $in
         if ($input | describe) =~ '^(list|table)' {
             $input | output --preserve=$preserve $enabled $session $person $online {
-                $in | workers map --bulk $action
+                $in | workers map --ready --serial=(($input | length) == 1) $action
             }
         } else {
             $input | output --preserve=$preserve $enabled $session $person $online $action

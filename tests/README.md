@@ -5,6 +5,7 @@
 ## 本地测试
 
 ```nu
+nu tests/bench.nu                            # 隔离副本中的合成性能基准，不访问网络
 nu tests/run.nu                              # 会话、契约和全部离线用例
 nu tests/run.nu --suite errors --filter retry # 按模块和名称筛选
 nu tests/run.nu --shuffle                    # 打乱业务用例顺序

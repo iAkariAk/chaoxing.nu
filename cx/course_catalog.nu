@@ -1,3 +1,4 @@
+use internal/cache.nu
 use internal/workers.nu
 use internal/privacy.nu
 use internal/net.nu
@@ -154,8 +155,13 @@ def class-index [s] {
 # 列出课程。
 @example '查看课程名称与脱敏教师信息' { cx courses --redact | select name teacher }
 export def courses [
+    --no-cache # 本次不读写入口和进程内缓存
+    --refresh # 重新探测入口并更新进程内缓存
+    --pool # 本次开启 Nu HTTP 连接复用，外层命令重置全局池为手动跳转
+    --no-pool # 本次关闭 Nu HTTP 连接复用，优先于 CX_POOL
     --session: record # 本次使用的会话，默认使用已加载的会话
     --folder: string = '0' # 课程文件夹标识
+    --quick # 只用课程列表字段，跳过班级补充查询
     --details # 同时读取各门课的详细信息
     --page: int = 1 # 起始页码，从 1 开始
     --all # 读取后续所有分页
@@ -166,6 +172,9 @@ export def courses [
     --collect # 收集完整结果
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: nothing -> oneof<table, string, record, list<string>> {
+    net configure-pool $pool $no_pool
+    if $no_cache { $env.CX_CACHE = false }
+    if $refresh { $env.CX_INTERNAL_REFRESH = true }
     let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let s = net options $session $timeout $debug
@@ -180,24 +189,41 @@ export def courses [
         if $raw or $full {
             return (net paginate $s $targets $ref $page $all true {|res| net output $res $full } --page-span $page_span)
         }
-        # 仅在消费第一条课程时请求教学班元数据。
-        net paginate $s $targets $ref $page $all true {|res| parse-courses $res.html $res.url } --page-span $page_span
+        let listing = {||
+            net paginate $s $targets $ref $page $all true {|res| parse-courses $res.html $res.url } --page-span $page_span --route {kind: courses id: $folder}
+        }
+        let supplement_key = cache key $s courses 'class-index'
+        let prior = if not $quick { cache recall $supplement_key }
+        let supplement = {||
+            try {
+                let extra = class-index $s
+                if ($extra | is-not-empty) { cache retain $supplement_key courses $extra }
+                $extra
+            } catch {|e|
+                net check-fatal $e.msg
+                if $s.debug { print -e '[cx] 课程补充信息不可用，保留列表字段' }
+                {}
+            }
+        }
+        # 仅在显式收集时并发请求独立的补充信息，流式模式仍在首行后按需获取。
+        let both = if $collect and not $quick and $prior == null and (workers limit) > 1 and $env.CX_INTERNAL_WORKER? != true {
+            [false true] | workers map --ready {
+                if $in { {extra: (do $supplement)} } else { {rows: (do $listing)} }
+            }
+        }
+        let initial = if $quick { {} } else if $prior != null { $prior } else if $both != null { $both.1.extra } else { false }
+        if $both != null { $both.0.rows } else { do $listing }
         | generate {|row cache|
-            let extra = if $cache == false {
-                try { class-index $s } catch {|e|
-                    net check-fatal $e.msg
-                    if $s.debug { print -e '[cx] 课程补充信息不可用，保留列表字段' }
-                    {}
-                }
-            } else { $cache }
+            let extra = if $cache == false { do $supplement } else { $cache }
             let rc = net id-key ($row.course_id? | default '')
             let rk = net id-key ($row.class_id? | default '')
             let key = $"c($rc)_($rk)"
             let meta = $extra | get -o $key | default {}
-            let item = $meta | merge ($row | compact --empty)
-            let merged = $row | merge $item
+            let merged = if ($meta | is-empty) { $row } else {
+                $row | merge ($meta | merge ($row | compact --empty))
+            }
             {out: $merged next: $extra}
-        } false | workers map --serial=(not $details) {
+        } $initial | workers map --serial=(not $details) {
             if $details { $in | course --session $s | reject -o links } else { $in }
         }
     }
@@ -255,6 +281,10 @@ export def module-page [s, c, mode] {
 # 列出课程章节。
 @example '按教学单元查看章节' { cx courses | first | cx course chapters --tree }
 export def "course chapters" [
+    --no-cache # 本次不读写入口和进程内缓存
+    --refresh # 重新探测入口并更新进程内缓存
+    --pool # 本次开启 Nu HTTP 连接复用，外层命令重置全局池为手动跳转
+    --no-pool # 本次关闭 Nu HTTP 连接复用，优先于 CX_POOL
     --session: record # 本次使用的会话，默认使用已加载的会话
     --tree # 按教学单元组织章节
     --quick # 跳过学习记录查询
@@ -270,6 +300,9 @@ export def "course chapters" [
     string -> oneof<table, string, record>
     table -> oneof<table, list<string>>
 ] {
+    net configure-pool $pool $no_pool
+    if $no_cache { $env.CX_CACHE = false }
+    if $refresh { $env.CX_INTERNAL_REFRESH = true }
     $in | privacy dispatch --flatten --collect=$collect --preserve=($raw or $full) $redact $session false true {
         let input = $in
         let s = net options $session $timeout $debug
@@ -279,11 +312,16 @@ export def "course chapters" [
         let urls = origins $c | each {|root|
             [$"($root)/mooc2-ans/mycourse/studentcourse?($query)" $"($root)/mycourse/studentcourse?($query)"]
         } | flatten
-        let groups = net attempt $urls {|u|
+        let identity = [$c.course_id $c.class_id $c.host?]
+        let candidates = if $raw or $full { $urls } else { cache preferred $s chapters $identity $urls }
+        let groups = net attempt $candidates {|u|
             let page = net fetch $s $u (home $c)
             if $raw or $full { return (net output $page $full) }
             let enc = $page.html | parse -r "var\\s+enc\\s*=\\s*['\"](?<v>[^'\"]+)" | get -o 0.v | default $c.old_enc?
-            net parse-page chapters $page.html | each {|g|
+            let layout = if (cache enabled) { cache key $s chapters $identity }
+            let parsed = net parse-page chapters $page.html --layout $layout
+            if $u != $candidates.0 or $env.CX_INTERNAL_REFRESH? == true { cache remember $s chapters $identity $urls $u }
+            $parsed | each {|g|
                 $g | update children {|group| $group.children | each {|ch|
                     $ch | merge {course_id: $c.course_id class_id: $c.class_id cpi: $c.cpi? course_name: $c.name? study_enc: $enc}
                 }}

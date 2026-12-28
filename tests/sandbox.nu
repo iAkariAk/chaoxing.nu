@@ -10,6 +10,7 @@ export def isolated [body: closure] {
             for key in ($env | columns | where {|key| $key =~ '(?i)^CX_' }) {
                 hide-env $key
             }
+            $env.CX_CACHE_DIR = ($dir | path join test-cache)
             do $body $root
         }
     } finally {

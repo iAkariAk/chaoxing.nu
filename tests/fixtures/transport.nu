@@ -5,8 +5,35 @@ def fixture [target, method, form, json, headers] {
     if $headers.Cookie != '_uid=__ACCOUNT__' and not ($env.CX_FIXTURE_ALLOW_COOKIE? == true) { error make {msg: 'unexpected cookie'} }
     let uri = $target | url parse
     let path = $uri.path
+    if $env.CX_EXPECT_POOL? != null and $env.CX_EXPECT_POOL != $env.CX_INTERNAL_POOL? {
+        error make {msg: 'CX_CONFIG_ERROR unexpected pool scope'}
+    }
+    if $env.CX_FIXTURE_CARD_COUNTER? != null and $path =~ '/knowledge/cards$' {
+        'x' | save -ra $env.CX_FIXTURE_CARD_COUNTER
+    }
     if $env.CX_FIXTURE_FIRST_ONLY? == true and $uri.query =~ '(?:pageNum=2|num=1|lastValue=next)' {
         error make {msg: 'Unexpected second request'}
+    }
+    if $env.CX_FIXTURE_OLD_ROUTE? != null and $path in ['/mooc-ans/knowledge/cards' '/knowledge/cards'] {
+        if $env.CX_INTERNAL_POOL? != true { error make {msg: 'pool scope missing'} }
+        if $path == '/mooc-ans/knowledge/cards' {
+            'x' | save -ra $env.CX_FIXTURE_OLD_ROUTE
+            return {status: 404 headers: {response: []} body: ''}
+        }
+    }
+    if $path == '/ananas/status/obj' and $env.CX_FIXTURE_OBJECT_COUNT? != null {
+        'x' | save -ra $env.CX_FIXTURE_OBJECT_COUNT
+    }
+    if $env.CX_FIXTURE_BATCH? == true {
+        if $path =~ '/knowledge/cards$' and $uri.query =~ 'num=0(&|$)' {
+            let files = 1..70 | each {|i| {type: video property: {objectid: $"obj($i)" name: 'Demo.mp4'}} }
+            let data = {defaults: {cardid: 'batch'} attachments: $files} | to json -r
+            return {status: 200 body: $'<script>mArg = ($data);</script>' headers: {response: []}}
+        }
+        if $path =~ '/ananas/status/obj[0-9]+$' {
+            stor open | query db 'INSERT OR IGNORE INTO fixture_pool VALUES (?)' -p [(job id)] | ignore
+            return {status: 200 body: '{"filename":"Demo.mp4","length":123}' headers: {response: []}}
+        }
     }
     let html = match $path {
         '/pc/curriculum/getMyLessons' => {
@@ -266,15 +293,19 @@ def fixture [target, method, form, json, headers] {
         }
         '/mooc2-ans/mycourse/studentcourse' => {
             let study_mode = $env.CX_FIXTURE_STUDY? | default ''
-            if $study_mode == 'empty' {
+            if $study_mode == 'many' {
+                let parts = 31..50 | each {|i| $'<div id="cur($i)" class="chapter_item" title="Lesson"><span class="catalog_sbar">($i)</span></div>' } | str join
+                $'<div class="chapter_unit">($parts)</div>'
+            } else if $study_mode == 'empty' {
                 '<div class="chapter_unit">暂无章节</div>'
             } else if $study_mode == 'rich' {
                 '<div class="chapter_unit"><div id="cur201" class="chapter_item" title="First"><span class="catalog_sbar">1.1</span><input class="knowledgeJobCount" value="3"></div><div id="cur202" class="chapter_item" title="Second"><span class="catalog_sbar">1.2</span><input class="knowledgeJobCount" value="4"></div></div>'
             } else {
-                '<div class="chapter_unit"><div id="cur12" class="chapter_item" title="Lesson"><span class="catalog_sbar">1.1</span><input class="knowledgeJobCount" value="1"></div></div>'
+                let n = if $study_mode == 'done' { 0 } else { 1 }
+                $'<div class="chapter_unit"><div id="cur12" class="chapter_item" title="Lesson"><span class="catalog_sbar">1.1</span><input class="knowledgeJobCount" value="($n)"></div></div>'
             }
         }
-        '/mooc-ans/knowledge/cards' => {
+        '/mooc-ans/knowledge/cards' | '/knowledge/cards' => {
             if $method != 'GET' { error make {msg: 'expected a read-only card request'} }
             if $env.CX_FIXTURE_QUIZ? != null and $uri.query =~ 'knowledgeid=12(&|$)' and $uri.query =~ 'num=1(&|$)' {
                 '<div class="ans-cc"></div><script>mArg = {"defaults":{"cardid":"beta","ktoken":"sample","cpi":"3"},"attachments":[{"type":"workid","jobid":"B","enc":"sample","property":{"workid":"independent","_jobid":"original"}}]};</script>'
@@ -321,7 +352,17 @@ def fixture [target, method, form, json, headers] {
             }
         }
         '/mooc2-ans/coursedata/stu-datalist' => {
-            if $uri.query =~ 'dataId=9' { '<div class="dataBody_td" type="pdf" dataname="Sheet.pdf" dataid="7" objectid="sheet"><span class="size">2 MB</span></div>' } else {
+            if $env.CX_FIXTURE_TREE? == true {
+                if $uri.query =~ 'dataId=9' {
+                    '<div class="dataBody_td" type="folder" dataname="Deep" dataid="10"></div>'
+                } else if $uri.query =~ 'dataId=10' {
+                    '<div class="dataBody_td" type="pdf" dataname="First.pdf" dataid="7"></div>'
+                } else if $uri.query =~ 'dataId=8' {
+                    '<div class="dataBody_td" type="pdf" dataname="Third.pdf" dataid="6"></div>'
+                } else {
+                    '<div class="dataBody_td" type="folder" dataname="Left" dataid="9"></div><div class="dataBody_td" type="pdf" dataname="Second.pdf" dataid="5"></div><div class="dataBody_td" type="folder" dataname="Right" dataid="8"></div>'
+                }
+            } else if $uri.query =~ 'dataId=9' { '<div class="dataBody_td" type="pdf" dataname="Sheet.pdf" dataid="7" objectid="sheet"><span class="size">2 MB</span></div>' } else {
                 '<div class="dataBody_td" type="folder" dataname="Pages" dataid="9"></div>'
             }
         }

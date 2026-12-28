@@ -1,4 +1,16 @@
 let chapters_schedule_checks = {
+    'batched counts preserve gaps and ignore unrelated inputs': {||
+        let html = '<div class="chapter_item" id="cur1"><input class="knowledgeJobCount" value="0"></div><input class="knowledgeJobCount" value="9"><div class="chapter_item" id="cur2"></div><div class="chapter_item" id="cur3"><input class="knowledgeJobTotalCount extra" value="5"><input class="knowledgeJobCount" value=""><input class="other knowledgeJobCount" value="2"></div>'
+        let rows = $html | cx parse chapters | get 0.children
+        $rows.0.unfinished == 0 and 'unfinished' not-in $rows.1 and $rows.2.completed == 3
+    }
+    'chapter parents only consider preceding numbers': {||
+        let items = ['1' '1.1' '1' '1.2'] | enumerate | each {|p|
+            $'<div class="chapter_item" id="cur($p.index + 1)"><span class="catalog_sbar">($p.item)</span><input class="knowledgeJobCount" value="2"><input class="knowledgeJobTotal" value="3"></div>'
+        } | str join
+        let part = $items | cx parse chapters | get 0.children
+        $part.1.parent_id == '1' and 'parent_id' not-in $part.3 and $part.3.unfinished == 2 and $part.3.completed == 1
+    }
     'course chapter zero': {||
         let zero = cx course from-url 'https://mooc1.chaoxing.com/mycourse/stu?courseid=007&clazzid=008&cpi=9&chapterId=0'
         let some = cx course from-url 'https://mooc1.chaoxing.com/mycourse/stu?courseid=007&clazzid=008&cpi=9&chapterId=05'

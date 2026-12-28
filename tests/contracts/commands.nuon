@@ -9,9 +9,13 @@
     'cx user profile': 'direct_record'
     'cx course': 'direct_record'
     'cx course from-url': 'direct_record'
+    'cx resource summaries': 'dispatch'
     'cx resource metadata': 'direct_record'
     'cx messages unread': 'direct_record'
     'cx drive quota': 'direct_record'
+    'cx cache info': 'direct_record'
+    'cx cache clear': 'direct_record'
+    'cx mode': 'direct_record'
     'cx config': 'direct_record'
     'cx error info': 'direct_record'
 

@@ -1,5 +1,7 @@
 # 仅由 run.nu 在临时副本中运行。所有响应均来自 fixtures/transport.nu。
 use cx
+use cx/resources.nu
+use cx/internal/pacing.nu
 use cx/internal/workers.nu
 use cx/internal/study_browser.nu
 use cx/internal/study_bank.nu

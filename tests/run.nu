@@ -14,7 +14,11 @@ def block-external-requests [] {
     require-anchor $resources $call
     let stub = "def --wrapped offline-download [...args] { error make --unspanned {msg: 'CX_TEST_DOWNLOAD_BLOCKED'} }"
     let patched = $resources | str replace $call '$lines | offline-download '
-    [$stub $patched] | str join (char nl) | save -f cx/resources.nu
+    let transfer = 'def transfer [s, url, temp, retries, progress, resume] {'
+    require-anchor $patched $transfer
+    let fake = "    if $url == 'https://example.invalid/synthetic.bin' { 'sample' | save -r $temp; return 6b }"
+    let isolated = $patched | str replace $transfer ($transfer + (char nl) + $fake)
+    [$stub $isolated] | str join (char nl) | save -f cx/resources.nu
 
     # 统一传输层替换后检查所有 Nu 模块，包括登录。新增直连点须先隔离。
     let direct = '(?im)\bhttp\s+(get|post|head|put|patch|delete|options)\b|(\^|(^|[|;=({])\s*)(curl|wget)(\.exe)?\b'

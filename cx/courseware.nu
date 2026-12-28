@@ -1,3 +1,6 @@
+use internal/cache.nu
+use internal/pacing.nu
+use internal/workers.nu
 use internal/privacy.nu
 use internal/net.nu
 use internal/jobs.nu
@@ -67,8 +70,9 @@ def walk [s, c, folder, enc, path, seen, recursive, opts] {
             net paginate $s $urls $refer $opts.page $opts.all true {|res| net output $res $opts.full } --page-span $opts.page_span?
         )
     }
-    net paginate $s $urls $refer $opts.page $opts.all true {|res| net parse-page materials $res.html } --page-span $opts.page_span?
-    | each --flatten {|item|
+    net paginate $s $urls $refer $opts.page $opts.all true {|res| net parse-page materials $res.html } --page-span $opts.page_span? --route {kind: materials id: [$c.course_id $c.class_id $c.host?]}
+    | workers map --serial=(not $recursive) {
+        let item = $in
         let ext = extension $item.name $item.type
         let category = if (kind $item.type) == 'other' { kind $ext } else { kind $item.type }
         let row = $item | merge {
@@ -86,10 +90,17 @@ def walk [s, c, folder, enc, path, seen, recursive, opts] {
     }
 }
 
+export def folder-rows [s, c, task, all] {
+    walk $s $c $task.folder $task.enc $task.path $task.seen false {page: 1 all: $all raw: false full: false}
+}
+
 # 列出课程资料。
 @example '递归列出课程资料' { cx courses | first | cx course materials --recursive --all }
 export def "course materials" [
+    --pool # 本次开启 Nu HTTP 连接复用，外层命令重置全局池为手动跳转
+    --no-pool # 本次关闭 Nu HTTP 连接复用，优先于 CX_POOL
     --session: record # 本次使用的会话，默认使用已加载的会话
+    --refresh # 重新探测资料入口
     --recursive # 递归遍历子目录
     --folder: string # 目录标识
     --enc: string # 资料目录的校验参数
@@ -106,6 +117,8 @@ export def "course materials" [
     string -> oneof<table, string, record, list<string>>
     table -> oneof<table, list<string>>
 ] {
+    net configure-pool $pool $no_pool
+    if $refresh { $env.CX_INTERNAL_REFRESH = true }
     let page_span = if $session == null { (metadata $page).span }
     $in | privacy stream --collect=$collect --per-row --preserve=($raw or $full) $redact $session false true {
         let input = $in
@@ -139,23 +152,35 @@ def resource-url [v, base] {
     if ($u | default '') =~ '^https?://' { $u }
 }
 
-export def card-args [html, base?: string] {
+def attachment-type [a] {
+    $a.type? | default $a.property?.type? | default $a.property?.module? | default $a.module? | default 'other'
+}
+
+export def card-args [html, base?: string, --resources] {
     let data = card-data $html
-    let scope = if ($html | query web -q '.ans-cc' -m | is-not-empty) { '.ans-cc:not(.ans-cc .ans-cc)' } else { '.ans-richtext:not(.ans-richtext .ans-richtext)' }
+    let items = $data.attachments? | default []
+    # 资源列表只读取带对象标识的附件。图像仍须按 mid 或对象标识补齐地址和名称。
+    if $resources and ($html !~ '(?i)<img\b' or not ($items | any {|a| (kind (attachment-type $a)) == 'image' })) {
+        return ($data | merge {attachments: $items images: []})
+    }
+    let cc = '.ans-cc:not(.ans-cc .ans-cc)'
+    let containers = $html | query web -q $cc -m
+    let scope = if ($containers | is-empty) { '.ans-richtext:not(.ans-richtext .ans-richtext)' } else { $cc }
     let root = $base | default $"($net.study)/mooc-ans/knowledge/cards"
-    let rich = $html | query web -q $scope -m | str join (char nl)
+    let rich = if $scope == $cc { $containers } else { $html | query web -q $scope -m } | str join (char nl)
+    let images = if $rich =~ '(?i)<img\b' {
+        $rich | query web -q img -a [data-original data-src src alt mid] | each {|img|
+            let src = $img.data-original | default --empty $img.data-src | default --empty $img.src
+            {url: (resource-url $src $root) alt: $img.alt mid: ($img.mid | default --empty null)}
+        }
+    } else { [] }
+    if $resources { return ($data | merge {attachments: $items images: $images}) }
     let plain = $rich
     | str replace -ar '(?is)<(script|style)\b[^>]*>.*?</(?:script|style)>' ''
     | str replace -ar '(?i)<br\s*/?>|</(?:p|div|li|tr|h[1-6]|blockquote)>' (char nl)
     | str replace -ar '(?i)</(?:td|th)>' (char tab)
     let text = $plain | query web -q $scope | flatten | str join | lines | each {str trim} | where $it != '' | str join (char nl)
-    let links = $rich | query web -q 'a[href]' -a href | each {|v| resource-url $v $root } | uniq
-    let images = $rich | query web -q 'img' -m | each {|img|
-        let src = $img | query web -q 'img' -a data-original | get -o 0 | default --empty ($img | query web -q 'img' -a data-src | get -o 0) | default --empty ($img | query web -q 'img' -a src | get -o 0)
-        {url: (resource-url $src $root) alt: ($img | query web -q 'img' -a alt | get -o 0)
-         mid: ($img | query web -q 'img' -a mid | get -o 0 | default --empty null)}
-    }
-    let items = $data.attachments? | default []
+    let links = if $rich =~ '(?i)<a\s' { $rich | query web -q 'a[href]' -a href | each {|v| resource-url $v $root } | uniq } else { [] }
     let rows = if ($items | is-empty) and ($text | is-not-empty) {
         [
             {type: text, name: $text, text: $text}
@@ -164,7 +189,12 @@ export def card-args [html, base?: string] {
     $data | merge {attachments: $rows text: $text links: $links images: $images rich_html: $rich}
 }
 
-def chapter-cards [s, ch, index, selected, raw, full] {
+export def route-hint [s, c] {
+    let key = cache key $s cards [$c.course_id $c.class_id $c.cpi?]
+    {key: $key legacy: ((cache route-index $key cards) == 1)}
+}
+
+def chapter-cards [s, ch, index, selected, raw, full, --resources, --hint: record] {
     if $ch.locked? == true { return [] }
     let id = $ch.chapter_id
     let base = {
@@ -183,15 +213,30 @@ def chapter-cards [s, ch, index, selected, raw, full] {
     } else {
         0..128
     }
-    $indexes | generate {|i seen|
-        let args = course_catalog params $ch | merge {knowledgeid: $id num: $i v: '20160407-1'}
-        let tail = $"knowledge/cards?($args | url build-query)"
-        let page = try {
-            net fetch $s $"($net.study)/mooc-ans/($tail)" $refer
+    # 显式索引可独立读取。自动遍历严格逐张请求，记住本章可用的入口。
+    let params = course_catalog params $ch | merge {knowledgeid: $id v: '20160407-1'}
+    let cached = cache enabled
+    let selected_route = if $cached { $hint | default { route-hint $s $ch } }
+    let route = $selected_route.key?
+    let preferred = $cached and $selected_route.legacy
+    let read = {|i, legacy|
+        let tail = $"knowledge/cards?($params | insert num $i | url build-query)"
+        let primary = $"($net.study)/mooc-ans/($tail)"
+        let alternate = $"($net.study)/($tail)"
+        try {
+            let page = net fetch $s (if $legacy { $alternate } else { $primary }) $refer
+            if $cached and $env.CX_INTERNAL_REFRESH? == true and not $legacy and $i == $indexes.0 {
+                cache store $route cards 0
+            }
+            {page: $page legacy: $legacy}
         } catch {|e|
             if $e.msg !~ 'CX_NOT_FOUND' { errors raise $e.msg }
-            net fetch $s $"($net.study)/($tail)" $refer
+            let page = net fetch $s (if $legacy { $primary } else { $alternate }) $refer
+            if $cached { cache store $route cards (if $legacy { 0 } else { 1 }) }
+            {page: $page legacy: (not $legacy)}
         }
+    }
+    let decode = {|i, page, seen|
         # 越界模板仍为 HTTP 200。只有未替换的模板变量和空容器同时出现才表示结束。
         if $page.html =~ '(?m)^\s*mArg\s*=\s*\$mArg\s*;' and $page.html !~ '\bmArg\s*=\s*\{' and $page.html =~ '<div\s+class="ans-cc">\s*</div>' {
             if $auto { return {} }
@@ -201,7 +246,9 @@ def chapter-cards [s, ch, index, selected, raw, full] {
         if ($raw or $full) and not $auto {
             return {out: (net output $page $full) next: $seen}
         }
-        let data = card-args $page.html $page.url
+        let start = if $env.CX_INTERNAL_TIMING? != null { date now }
+        let data = card-args $page.html $page.url --resources=$resources
+        if $start != null { pacing stage parse $start }
         let d = $data.defaults?
         for pair in [[$d.knowledgeid? $id] [$d.courseid? $ch.course_id] [$d.clazzId? $ch.class_id]] {
             if $pair.0 != null and (jobs key $pair.0) != (jobs key $pair.1) { errors raise 'CX_PARSE_ERROR 卡片章节上下文不一致' }
@@ -211,12 +258,28 @@ def chapter-cards [s, ch, index, selected, raw, full] {
         if $card_id != null {
             if $card_id in $seen { errors raise 'CX_PARSE_ERROR 同一章节返回了重复卡片' }
         }
-        let row = if $raw or $full { net output $page $full } else {
+        let row = if $raw or $full { net output $page $full } else if $resources {
+            $ch | merge {card_index: $i card_id: $card_id attachments: $data.attachments images: $data.images}
+        } else {
             $ch | merge {card_index: $i card_id: $card_id card_count: null
                 attachments: $data.attachments text: $data.text links: $data.links images: $data.images rich_html: $data.rich_html raw: $data}
         }
         {out: $row next: (if $card_id == null { $seen } else { $seen | append $card_id })}
-    } []
+    }
+    if $auto {
+        # 请求和结束判断必须在同一状态机中，避免下游结束后上游再读取一个索引。
+        generate {|state|
+            let result = do $read $state.i $state.legacy
+            let step = do $decode $state.i $result.page $state.seen
+            if 'out' not-in $step { return {} }
+            {out: $step.out next: {i: ($state.i + 1) seen: $step.next legacy: ($cached and $result.legacy)}}
+        } {i: 0 seen: [] legacy: $preferred}
+    } else {
+        $indexes | workers map {
+            let i = $in
+            {i: $i page: (do $read $i $preferred).page}
+        } | generate {|entry seen| do $decode $entry.i $entry.page $seen } []
+    }
 }
 
 # 读取章节卡片。
@@ -224,9 +287,13 @@ def chapter-cards [s, ch, index, selected, raw, full] {
 # 每张卡片包含 card_index、attachments、links、images 和 raw，保留可用的章节字段、card_id、card_count、text 和 rich_html。
 @example '读取第一节的全部卡片' { cx courses | first | cx course chapters | first | cx chapter cards }
 export def "chapter cards" [
+    --pool # 本次开启 Nu HTTP 连接复用，外层命令重置全局池为手动跳转
+    --no-pool # 本次关闭 Nu HTTP 连接复用，优先于 CX_POOL
     --session: record # 本次使用的会话，默认使用已加载的会话
     --index: int # 卡片索引，从 0 开始
-    --indexes: list<int> # 按给定顺序读取多个卡片索引并去重
+    --indexes: list<int> # 按给定顺序读取多个卡片索引并去重，可并发查询
+    --no-cache # 本次不读写卡片入口缓存
+    --refresh # 跳过旧入口缓存并重新探测
     --raw # 返回未解析的响应正文
     --full # 返回包含状态码和正文的完整响应
     --debug # 显示请求诊断信息
@@ -237,6 +304,9 @@ export def "chapter cards" [
     record -> oneof<table<card_index: int, attachments: table, links: list<string>, images: table, raw: record>, list<string>, table<url: string, status: int, body: string, headers: record, history: table, set_cookies: list>>
     table -> oneof<table<card_index: int, attachments: table, links: list<string>, images: table, raw: record>, list<string>, table<url: string, status: int, body: string, headers: record, history: table, set_cookies: list>>
 ] {
+    net configure-pool $pool $no_pool
+    if $refresh { $env.CX_INTERNAL_REFRESH = true }
+    if $no_cache { $env.CX_CACHE = false }
     let index_span = if $index != null { (metadata $index).span }
     let indexes_span = if $indexes != null { (metadata $indexes).span }
     let unsafe = $session != null
@@ -282,20 +352,22 @@ def check-card-indexes [
     }
 }
 
-export def extract [card] {
+export def extract [card, --objects-only] {
     $card.attachments | each {|a|
         let p = $a.property? | default {}
         let id = $p.objectid? | default $p.objectId? | default $a.objectid? | default $a.objectId?
-        let t = $a.type? | default $p.type? | default $p.module? | default $a.module? | default 'other'
-        let img = if (kind $t) == 'image' {
+        if $objects_only and $id == null { return null }
+        let t = attachment-type $a
+        let category = kind $t
+        let img = if $category == 'image' {
             let mid = $p.mid? | default $a.mid?
             $card.images? | default [] | where {|v|
                 (($mid | is-not-empty) and $v.mid? == $mid) or (($id | is-not-empty) and (($v.url? | default '') | str contains $id))
             } | get -o 0
         }
         let label = $p.name? | default --empty $a.name? | default --empty $p.title? | default --empty $a.filename? | default --empty $a.title? | default --empty $img.alt?
-        let ext = if (kind $t) in [text quiz discussion link] { '' } else { extension ($label | default '') $t }
-        let k = if (kind $t) == 'other' { kind $ext } else { kind $t }
+        let ext = if $category in [text quiz discussion link] { '' } else { extension ($label | default '') $t }
+        let k = if $category == 'other' { kind $ext } else { $category }
         {course_id: $card.course_id? class_id: $card.class_id? cpi: $card.cpi? course_name: $card.course_name?
          chapter_id: $card.chapter_id? chapter: $card.number? card_index: $card.card_index?
          source: chapter path: ($card.name? | default $card.chapter_id?) parent_id: $card.parent_id? card_id: ($card.card_id? | default $card.defaults?.cardid?)
@@ -308,15 +380,26 @@ export def extract [card] {
     }
 }
 
+# 只供资源整理使用。已传入卡片时直接提取，不改变公开卡片和附件的结构。
+export def resource-rows [s, chapter, hint?: record] {
+    if 'attachments' in $chapter { [$chapter] } else {
+        chapter-cards $s $chapter null null false false --resources --hint $hint
+    } | each --flatten {|card| extract $card --objects-only }
+}
+
 # 列出卡片附件。
 #
 # 可选字段包括 name、object_id、work_id、job_id、completed、completed_source、completed_at 和章节上下文。
 @example '列出第一节中标为任务点的附件' { cx courses | first | cx course chapters --quick | first | cx chapter attachments | where is_job == true }
 @example '提取第一张卡片的附件' { cx courses | first | cx course chapters | first | cx chapter attachments --index 0 }
 export def "chapter attachments" [
+    --pool # 本次开启 Nu HTTP 连接复用，外层命令重置全局池为手动跳转
+    --no-pool # 本次关闭 Nu HTTP 连接复用，优先于 CX_POOL
     --session: record # 本次使用的会话，默认使用已加载的会话
     --index: int # 卡片索引，从 0 开始
-    --indexes: list<int> # 按给定顺序读取多个卡片索引并去重
+    --indexes: list<int> # 按给定顺序读取多个卡片索引并去重，可并发查询
+    --no-cache # 本次不读写卡片入口缓存
+    --refresh # 跳过旧入口缓存并重新探测
     --timeout: duration # 请求超时时间
     --debug # 显示请求诊断信息
     --collect # 收集完整结果
@@ -325,6 +408,9 @@ export def "chapter attachments" [
     record -> table<kind: string, source: string, is_job: bool, raw: record, status_conflict: bool, job_matched: bool>
     table -> table<kind: string, source: string, is_job: bool, raw: record, status_conflict: bool, job_matched: bool>
 ] {
+    net configure-pool $pool $no_pool
+    if $refresh { $env.CX_INTERNAL_REFRESH = true }
+    if $no_cache { $env.CX_CACHE = false }
     let index_span = if $index != null { (metadata $index).span }
     let indexes_span = if $indexes != null { (metadata $indexes).span }
     let unsafe = $session != null
