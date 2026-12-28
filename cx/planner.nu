@@ -10,7 +10,7 @@ use internal/errors.nu
 #
 # 先作业，再考试，最后活动。保留完成状态不明的记录及课程查询错误。
 # 不按标题去重，各来源可能重复列出同一活动。
-@example '查看有截止时间的待办' 'cx todo | where deadline? != null | sort-by deadline'
+@example '查看有截止时间的待办' { cx todo | where deadline? != null | sort-by deadline }
 export def todo [
     --only: string@[all homework exams activities] = 'all' # 限定来源
     --include-completed # 同时列出明确已提交或完成的项目
@@ -50,7 +50,7 @@ export def todo [
 # 列出学习记录中已完成的任务点。
 #
 # 按平台报告顺序返回，不推算观看时长或访问时间。
-@example '读取一门课已完成的任务' 'cx courses | first | cx course history'
+@example '读取一门课已完成的任务' { cx courses | first | cx course history }
 export def "course history" [
     --session: record # 默认使用已加载的会话
     --timeout: duration # 单次请求超时
@@ -129,7 +129,7 @@ def timetable [mode, now, session, timeout] {
 }
 
 # 查看今天的课程。
-@example '按本地时间筛选课表' 'cx schedule today --redact'
+@example '按本地时间筛选课表' { cx schedule today --redact }
 export def "schedule today" [
     --at: datetime # 参考时刻，须在当前教学周内
     --session: record # 默认使用已加载的会话
@@ -142,7 +142,7 @@ export def "schedule today" [
 }
 
 # 查看明天的课程。
-@example '按本地时间筛选课表' 'cx schedule tomorrow --redact'
+@example '按本地时间筛选课表' { cx schedule tomorrow --redact }
 export def "schedule tomorrow" [
     --at: datetime # 参考时刻，须在当前教学周内
     --session: record # 默认使用已加载的会话
@@ -155,7 +155,7 @@ export def "schedule tomorrow" [
 }
 
 # 查看当前正在上的课程。
-@example '按本地时间筛选课表' 'cx schedule current --redact'
+@example '按本地时间筛选课表' { cx schedule current --redact }
 export def "schedule current" [
     --at: datetime # 参考时刻，须在当前教学周内
     --session: record # 默认使用已加载的会话
@@ -168,7 +168,7 @@ export def "schedule current" [
 }
 
 # 查看本周或下周的下一节课。无后续课程时返回 null，缺少当前教学周时报错。
-@example '按本地时间筛选课表' 'cx schedule next --redact'
+@example '按本地时间筛选课表' { cx schedule next --redact }
 export def "schedule next" [
     --at: datetime # 参考时刻，须在当前教学周内
     --session: record # 默认使用已加载的会话

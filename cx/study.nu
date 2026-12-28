@@ -83,7 +83,7 @@ def dedupe-attendance [] {
 }
 
 # 从章节卡片提取测验任务点，不打开答题页。
-@example '查看首门课程的章节测验' 'cx courses | first | cx course chapters --quick | cx chapter quizzes'
+@example '查看首门课程的章节测验' { cx courses | first | cx course chapters --quick | cx chapter quizzes }
 export def "chapter quizzes" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --index: int # 仅读取指定索引的卡片，从 0 开始
@@ -113,7 +113,7 @@ export def "chapter quizzes" [
 }
 
 # 读取讨论详情中的回复及嵌套子回复。
-@example '查看讨论的回复列表' 'cx courses | first | cx discussions | first | cx discussion replies'
+@example '查看讨论的回复列表' { cx courses | first | cx discussions | first | cx discussion replies }
 export def "discussion replies" [
     --url: string # 讨论详情地址
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -161,7 +161,7 @@ export def "discussion replies" [
 }
 
 # 读取课程中的个人签到记录。
-@example '查看首门课程的签到记录' 'cx courses | first | cx attendance'
+@example '查看首门课程的签到记录' { cx courses | first | cx attendance }
 export def attendance [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --debug # 显示请求诊断信息
@@ -198,7 +198,7 @@ export def attendance [
 }
 
 # 按课程汇总本人签到统计。
-@example '按课程汇总签到统计' 'cx courses | first | cx attendance summary'
+@example '按课程汇总签到统计' { cx courses | first | cx attendance summary }
 export def "attendance summary" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --debug # 显示请求诊断信息
@@ -238,7 +238,7 @@ export def "attendance summary" [
 }
 
 # 读取课程成绩构成与公开权重。单门课程直接返回记录（--raw/--full 返回两份原始响应序列）；多门课程时，未提供成绩入口等单门失败以带 error 字段的记录返回。
-@example '查看首门课程的成绩构成' 'cx courses | first | cx course assessment'
+@example '查看首门课程的成绩构成' { cx courses | first | cx course assessment }
 export def "course assessment" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --raw # 返回未解析的响应正文
@@ -300,7 +300,7 @@ def unread-count [v] {
 }
 
 # 汇总全部公开会话列表中的未读消息数，不打开会话详情。
-@example '统计当前未读消息汇总' 'cx messages unread'
+@example '统计当前未读消息汇总' { cx messages unread }
 export def "messages unread" [
     --url: string # 自定义消息列表地址
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -352,7 +352,7 @@ export def "messages unread" [
 # 仅读取课程目录、任务统计与章节卡片，不启动浏览器，不打开可能触发学习进度的页面。
 # 跳过已完成任务点与全部章节测验；统计冲突、状态缺失、重复关联与统计独有项标为 review 交由用户复查。
 # 逐章收集本章卡片以检查重复任务，默认流式输出，支持下游 first/take 提前停止；加 --collect 会等待全部章节扫描完成后返回完整表。
-@example '只读预览首门课程的学习任务计划' 'cx courses | first | cx study plan --collect'
+@example '只读预览首门课程的学习任务计划' { cx courses | first | cx study plan --collect }
 export def "study plan" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --debug # 显示请求诊断信息
@@ -377,7 +377,7 @@ use internal/study_bank.nu
 # ctx.page 是播放器文本，ctx.pages 按框架列出可见文本，ctx.full_text 为合并全文，可能含个人信息。
 # 仅当弹窗内各题答案均有效且题面未变时才点击提交。空值、重复选项、越界或单选多答会暂停。
 # 浏览器通过临时文件导入会话，强制终止可能留下文件。请勿同时运行同一课程。
-@example '显示浏览器并逐条打印进度' 'with-env {CX_HEADED: true} { cx courses | first | cx study run | each { print $in } }'
+@example '显示浏览器并逐条打印进度' { with-env {CX_HEADED: true} { cx courses | first | cx study run | each { print $in } } }
 export def "study run" [
     solve?: closure # {|item ctx| ... }，ctx.questions 为整页可见题目，返回大写选项字母或字母列表即授权提交，null 暂停
     --session: record # 本次使用的会话
@@ -395,7 +395,7 @@ export def "study run" [
 
 # 重新核对课程并续跑，使用 playwright-cli，会产生学习记录。默认无头。
 # 重新传入所需闭包，参数约定见 help cx study run。待确认项只复查，媒体续播位置取决于平台。
-@example '继续上次学习' 'cx courses | first | cx study resume'
+@example '继续上次学习' { cx courses | first | cx study resume }
 export def "study resume" [
     solve?: closure # {|item ctx| ... }，ctx.questions 为整页可见题目，返回大写选项字母或字母列表即授权提交，null 暂停
     --session: record # 本次使用的会话
@@ -413,7 +413,7 @@ export def "study resume" [
 
 # 按当前账号、课程和班级读取本地学习进度，不请求网络。
 # finished 只表示扫描结束。confirmed 表示本次平台确认完成，pending 表示仍待确认。
-@example '查看学习摘要' 'cx courses | first | cx study status'
+@example '查看学习摘要' { cx courses | first | cx study status }
 export def "study status" [
     --session: record # 用于区分账号的会话
 ]: record -> record {
@@ -424,7 +424,7 @@ export def "study status" [
 # 将返回的闭包传给 cx study run 或 resume。题面和页面上下文可能含个人信息，请勿并发写入同一文件。
 # 未确认点击时用 proposed_answer 保留候选。not_submitted 表示未提交，unconfirmed 表示未确认。
 # 等待反馈后才写入，强制终止可能丢失当前记录。共用字段见 help cx study export。
-@example '包装闭包并保存过程题库' 'cx study stream-export {|item| null } --output 过程题库.jsonl'
+@example '包装闭包并保存过程题库' { cx study stream-export {|item| null } --output 过程题库.jsonl }
 export def "study stream-export" [
     solve?: closure # 接收 {question, ctx}，可选第二个参数为同一 ctx；闭包也可从管道传入
     --output: path # 过程题库文件，仅支持 .jsonl
@@ -440,8 +440,19 @@ export def "study stream-export" [
 # 每行包含 source、question、ctx 和 status。answer 与 correct_answer 是列表，来源分别见 answer_source 和 correct_answer_source。
 # 只有平台明确公布时才记录正确答案、is_correct 或 analysis。status 可为 submitted、pending_review、graded 或 unknown。
 # --output 需要新文件路径，下游提前停止时只写出已经消费的题目。
-@example '导出已交作业' 'cx homework --all | cx study export --output 已答作业.jsonl | length'
-@example '从作业详情离线导出' 'open --raw review.html | cx parse homework detail | cx study export --collect'
+# 章节和任务点仅用于定位所属课程和班级，导出范围仍是整门课的已交作业。批量输入时请先按这两个标识去重。
+@example '预览首门课程的前五道已答作业题' { cx courses | first | cx study export --redact | take 5 }
+@example '从首个章节定位课程并导出全课作业' {
+    cx courses | first | cx course chapters --quick | first
+    | select course_id class_id | cx study export --output 课程作业.jsonl | length
+}
+@example '为有测验任务点的课程统计已答作业题总数' {
+    cx courses | cx course tasks | where kind == quiz
+    | select course_id class_id | uniq | cx study export | length
+}
+@example '仅保留平台已公布正确答案的题目' { cx homework --all | cx study export | where { ($in.correct_answer? | is-not-empty) } }
+@example '导出已交作业' { cx homework --all | cx study export --output 已答作业.jsonl | length }
+@example '从作业详情离线导出' { open --raw review.html | cx parse homework detail | cx study export --collect }
 export def "study export" [
     --output: path # 同时写入 JSONL 文件
     --session: record # 本次使用的会话

@@ -9,9 +9,9 @@ use internal/errors.nu
 # 章节逐条读取，相邻且课程、班级和章节相同的卡片合并为一节。
 # 批量输入始终保留外层序列，即使合并后仅有一节也不拆包。
 # 仅读取正文和附件描述，不打开嵌入页面。HTML 以静态元素表示媒体。
-@example '读取第一节的内容块' 'cx courses | first | cx course chapters --quick | first | cx chapter content --collect | get cards | each --flatten {get blocks}'
-@example '将一节课转换为 Markdown' 'cx courses | first | cx course chapters --quick | first | cx chapter content --format markdown --redact --collect'
-@example '将已解析的卡片转换为纯文本' 'open --raw cards.html | cx parse cards | cx chapter content --format text'
+@example '读取第一节的内容块' { cx courses | first | cx course chapters --quick | first | cx chapter content --collect | get cards | each --flatten {get blocks} }
+@example '将一节课转换为 Markdown' { cx courses | first | cx course chapters --quick | first | cx chapter content --format markdown --redact --collect }
+@example '将已解析的卡片转换为纯文本' { open --raw cards.html | cx parse cards | cx chapter content --format text }
 export def "chapter content" [
     --format: string@[structured text html markdown json] = 'structured' # 输出格式，json 返回序列化字符串
     --session: record # 本次使用的会话，默认使用已加载的会话

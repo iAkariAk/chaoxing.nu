@@ -51,7 +51,7 @@ def block-hits [chapter, query, session, timeout] {
 # 搜索课程、作业、笔记和通知。
 #
 # 按来源依次读取列表，在本地进行不区分大小写的字面匹配。不会打开详情。
-@example '查找标题或正文包含实验的笔记' 'cx search 实验 --only notes | take 5'
+@example '查找标题或正文包含实验的笔记' { cx search 实验 --only notes | take 5 }
 export def search [
     query: string # 匹配名称、教师或正文的关键词
     --only: string@[all courses homework notes notices] = 'all' # 限定查询来源
@@ -85,8 +85,8 @@ export def search [
 }
 
 # 搜索课程的章节标题、资料名称，加 --full-text 时同时检索章节正文。
-@example '查找一门课的 PDF 资料' 'cx courses | first | cx course search ".pdf" --only materials'
-@example '全文检索课程章节正文' 'cx courses | first | cx course search "实验" --full-text | take 3'
+@example '查找一门课的 PDF 资料' { cx courses | first | cx course search ".pdf" --only materials }
+@example '全文检索课程章节正文' { cx courses | first | cx course search "实验" --full-text | take 3 }
 export def "course search" [
     query: string # 不区分大小写的字面关键词
     --only: string@[all chapters materials] = 'all' # 限定课程内的搜索范围
@@ -134,7 +134,7 @@ export def "course search" [
 # 列出课程页面公开的任课教师。
 #
 # 优先使用传入的教师字段。仅在缺少教师信息时读取课程主页。
-@example '查看各门课程的任课教师' 'cx courses | cx course teachers --redact'
+@example '查看各门课程的任课教师' { cx courses | cx course teachers --redact }
 export def "course teachers" [
     --session: record # 默认使用已加载的会话
     --timeout: duration # 单次请求超时

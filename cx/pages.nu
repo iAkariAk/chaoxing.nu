@@ -281,7 +281,7 @@ def listing [s, input, url, name, pattern, kind, opts] {
 }
 
 # 查看个人资料。
-@example '查看脱敏的姓名和学校' 'cx user profile --redact | select name school'
+@example '查看脱敏的姓名和学校' { cx user profile --redact | select name school }
 export def "user profile" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -301,7 +301,7 @@ export def "user profile" [
 }
 
 # 离线解析详情页或详情接口响应。
-@example '解析本地通知详情' 'open --raw notice.html | cx parse detail notice'
+@example '解析本地通知详情' { open --raw notice.html | cx parse detail notice }
 export def "parse detail" [
     kind: string@[exam note notice discussion group favorite message drive] # 详情类型
     --base: string # 解析相对附件链接时使用的页面地址
@@ -358,7 +358,7 @@ def details [kind, s, input, url, raw, full] {
 }
 
 # 列出作业。
-@example '列出全部作业的截止时间' 'cx homework --all | select -o name deadline'
+@example '列出全部作业的截止时间' { cx homework --all | select -o name deadline }
 export def homework [
     --quick # 跳过学习记录查询
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -384,7 +384,7 @@ export def homework [
 }
 
 # 解析作业列表。
-@example '解析本地保存的作业列表' 'open --raw homework.html | cx parse homework'
+@example '解析本地保存的作业列表' { open --raw homework.html | cx parse homework }
 export def "parse homework" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -401,7 +401,7 @@ export def "parse homework" [
 }
 
 # 列出考试。
-@example '查看第一门课的考试' 'cx courses | first | cx exams'
+@example '查看第一门课的考试' { cx courses | first | cx exams }
 export def exams [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -426,7 +426,7 @@ export def exams [
 }
 
 # 解析考试列表。
-@example '解析本地保存的考试列表' 'open --raw exams.html | cx parse exams'
+@example '解析本地保存的考试列表' { open --raw exams.html | cx parse exams }
 export def "parse exams" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -442,7 +442,7 @@ export def "parse exams" [
 }
 
 # 列出通知。
-@example '查看收到的通知' 'cx notices --redact'
+@example '查看收到的通知' { cx notices --redact }
 export def notices [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -467,7 +467,7 @@ export def notices [
 }
 
 # 解析通知列表。
-@example '解析本地保存的通知列表' 'open --raw notices.json | cx parse notices'
+@example '解析本地保存的通知列表' { open --raw notices.json | cx parse notices }
 export def "parse notices" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -483,7 +483,7 @@ export def "parse notices" [
 }
 
 # 列出课程讨论。
-@example '查看第一门课的讨论' 'cx courses | first | cx discussions --redact'
+@example '查看第一门课的讨论' { cx courses | first | cx discussions --redact }
 export def discussions [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -508,7 +508,7 @@ export def discussions [
 }
 
 # 解析课程讨论。
-@example '解析本地保存的课程讨论' 'open --raw discussions.json | cx parse discussions'
+@example '解析本地保存的课程讨论' { open --raw discussions.json | cx parse discussions }
 export def "parse discussions" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -524,7 +524,7 @@ export def "parse discussions" [
 }
 
 # 查询作业成绩。
-@example '查看课程成绩汇总' 'cx courses | first | cx grades --summary'
+@example '查看课程成绩汇总' { cx courses | first | cx grades --summary }
 export def grades [
     --summary # 返回各课程的作业统计和可见权重
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -560,7 +560,7 @@ export def grades [
 }
 
 # 解析作业成绩。
-@example '解析本地保存的作业成绩' 'open --raw grades.json | cx parse grades'
+@example '解析本地保存的作业成绩' { open --raw grades.json | cx parse grades }
 export def "parse grades" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -576,7 +576,7 @@ export def "parse grades" [
 }
 
 # 查看课表。
-@example '查看第一教学周的课表' 'cx schedule --week 1 --redact'
+@example '查看第一教学周的课表' { cx schedule --week 1 --redact }
 export def schedule [
     --week: int # 教学周序号，默认查询当前周
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -602,7 +602,7 @@ export def schedule [
 }
 
 # 解析课表。
-@example '解析本地保存的课表' 'open --raw schedule.json | cx parse schedule'
+@example '解析本地保存的课表' { open --raw schedule.json | cx parse schedule }
 export def "parse schedule" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -618,7 +618,7 @@ export def "parse schedule" [
 }
 
 # 列出课程活动。
-@example '查看第一门课的活动' 'cx courses | first | cx activities'
+@example '查看第一门课的活动' { cx courses | first | cx activities }
 export def activities [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -643,7 +643,7 @@ export def activities [
 }
 
 # 解析活动列表。
-@example '解析本地保存的活动列表' 'open --raw activities.json | cx parse activities'
+@example '解析本地保存的活动列表' { open --raw activities.json | cx parse activities }
 export def "parse activities" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -659,7 +659,7 @@ export def "parse activities" [
 }
 
 # 列出网盘内容。
-@example '列出根目录的所有分页' 'cx drive --all'
+@example '列出根目录的所有分页' { cx drive --all }
 export def drive [
     --folder: string # 目录标识
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -685,7 +685,7 @@ export def drive [
 }
 
 # 解析网盘目录。
-@example '解析本地保存的网盘目录' 'open --raw drive.json | cx parse drive'
+@example '解析本地保存的网盘目录' { open --raw drive.json | cx parse drive }
 export def "parse drive" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -701,7 +701,7 @@ export def "parse drive" [
 }
 
 # 列出笔记和笔记本。
-@example '递归列出所有笔记' 'cx notes --recursive --only-notes --redact'
+@example '递归列出所有笔记' { cx notes --recursive --only-notes --redact }
 export def notes [
     --notebook: string # 笔记本或合集标识
     --only-notes # 只保留笔记，排除笔记本和合集
@@ -740,7 +740,7 @@ export def notes [
 }
 
 # 列出笔记本和合集。
-@example '查看根目录的笔记本' 'cx notebooks --all'
+@example '查看根目录的笔记本' { cx notebooks --all }
 export def notebooks [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --notebook: string = 'root' # 笔记本或合集标识
@@ -761,7 +761,7 @@ export def notebooks [
 }
 
 # 解析笔记列表。
-@example '解析本地保存的笔记列表' 'open --raw notes.json | cx parse notes'
+@example '解析本地保存的笔记列表' { open --raw notes.json | cx parse notes }
 export def "parse notes" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -777,7 +777,7 @@ export def "parse notes" [
 }
 
 # 列出网盘收藏。
-@example '查看当前目录的全部收藏' 'cx favorites --all'
+@example '查看当前目录的全部收藏' { cx favorites --all }
 export def favorites [
     --folder: string # 目录标识
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -803,7 +803,7 @@ export def favorites [
 }
 
 # 解析收藏列表。
-@example '解析本地保存的收藏列表' 'open --raw favorites.json | cx parse favorites'
+@example '解析本地保存的收藏列表' { open --raw favorites.json | cx parse favorites }
 export def "parse favorites" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -819,7 +819,7 @@ export def "parse favorites" [
 }
 
 # 列出会话和最新消息。
-@example '统计未读消息数' 'cx messages --all | get -o unread | math sum'
+@example '统计未读消息数' { cx messages --all | get -o unread | math sum }
 export def messages [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -844,7 +844,7 @@ export def messages [
 }
 
 # 解析消息会话。
-@example '解析本地保存的消息会话' 'open --raw messages.json | cx parse messages'
+@example '解析本地保存的消息会话' { open --raw messages.json | cx parse messages }
 export def "parse messages" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -860,7 +860,7 @@ export def "parse messages" [
 }
 
 # 列出小组和分组。
-@example '查看小组根目录' 'cx groups --redact'
+@example '查看小组根目录' { cx groups --redact }
 export def groups [
     --folder: string # 目录标识
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -886,7 +886,7 @@ export def groups [
 }
 
 # 解析小组列表。
-@example '解析本地保存的小组列表' 'open --raw groups.json | cx parse groups'
+@example '解析本地保存的小组列表' { open --raw groups.json | cx parse groups }
 export def "parse groups" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -904,8 +904,8 @@ export def "parse groups" [
 # 查看作业详情。
 #
 # questions 按原顺序返回题干。question_items 保留可见的选项、图片、作答、正确答案、解析和分数。
-@example '查看一条作业的详情' '$item | cx homework detail --redact'
-@example '把已完成作业转换为 Markdown' '$item | cx homework detail --format markdown --redact'
+@example '查看一条作业的详情' { cx homework | first | cx homework detail --redact }
+@example '把已完成作业转换为 Markdown' { cx homework | first | cx homework detail --format markdown --redact }
 export def "homework detail" [
     --format: string@[structured markdown] = 'structured' # 结构化详情或 Markdown
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -961,7 +961,7 @@ export def "homework detail" [
 }
 
 # 查看考试详情。
-@example '查看一条考试的详情' '$item | cx exam detail --redact'
+@example '查看一条考试的详情' { cx courses | first | cx exams | first | cx exam detail --redact }
 export def "exam detail" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -985,7 +985,7 @@ export def "exam detail" [
 }
 
 # 查看笔记详情。
-@example '查看一条笔记的详情' '$item | cx note detail --redact'
+@example '查看一条笔记的详情' { cx notes --recursive --only-notes | first | cx note detail --redact }
 export def "note detail" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -1009,7 +1009,7 @@ export def "note detail" [
 }
 
 # 查看通知详情。
-@example '查看一条通知的详情' '$item | cx notice detail --redact'
+@example '查看一条通知的详情' { cx notices | first | cx notice detail --redact }
 export def "notice detail" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -1033,7 +1033,7 @@ export def "notice detail" [
 }
 
 # 查看课程讨论详情。
-@example '查看一条课程讨论的详情' '$item | cx discussion detail --redact'
+@example '查看一条课程讨论的详情' { cx courses | first | cx discussions | first | cx discussion detail --redact }
 export def "discussion detail" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -1057,7 +1057,7 @@ export def "discussion detail" [
 }
 
 # 查看小组详情。
-@example '查看一条小组的详情' '$item | cx group detail --redact'
+@example '查看一条小组的详情' { cx groups | first | cx group detail --redact }
 export def "group detail" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -1081,7 +1081,7 @@ export def "group detail" [
 }
 
 # 查看收藏详情。
-@example '查看一条收藏的详情' '$item | cx favorite detail --redact'
+@example '查看一条收藏的详情' { cx favorites | first | cx favorite detail --redact }
 export def "favorite detail" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -1106,7 +1106,7 @@ export def "favorite detail" [
 
 # 查看会话中最新一条消息的详情。
 # 默认复用会话列表中的消息体。--url、--raw 或 --full 需要可用的详情链接。
-@example '查看一条消息会话的详情' '$item | cx message detail --redact'
+@example '查看一条消息会话的详情' { cx messages | first | cx message detail --redact }
 export def "message detail" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -1133,7 +1133,7 @@ export def "message detail" [
 }
 
 # 查看网盘目录详情。
-@example '查看一条网盘目录的详情' '$item | cx drive detail --redact'
+@example '查看一条网盘目录的详情' { cx drive | first | cx drive detail --redact }
 export def "drive detail" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址

@@ -8,7 +8,7 @@ def value-of [html, key] {
 }
 
 # 扫码登录学习通。
-@example '用二维码登录并加载会话' 'cx session login --format UTF8i | cx load'
+@example '用二维码登录并加载会话' { cx session login --format UTF8i | cx load }
 export def "session login" [
     --timeout: duration = 150sec # 等待扫码和确认的最长时间
     --format: string@[ANSI ANSI256 ASCII ASCIIi UTF8 UTF8i ANSIUTF8 ANSIUTF8i ANSI256UTF8] = 'UTF8i' # 终端二维码的显示格式

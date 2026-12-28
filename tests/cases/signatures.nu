@@ -8,8 +8,7 @@ let signatures_checks = {
         }
     }
     'example syntax': {||
-        let vars = 'let $video = {}; let $audio = {}; let $document = {}; let $item = {}; '
-        scope commands | where name =~ '^cx ' | each --flatten {get examples} | all {|x| ($vars + $x.example) | nu-check}
+        scope commands | where name =~ '^cx ' | each --flatten {get examples} | all {|x| $x.example | nu-check}
     }
     'enum candidates': {||
         let flags = scope commands | where name =~ '^cx ' | each --flatten {get signatures | values | first}

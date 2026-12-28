@@ -148,8 +148,8 @@ def export-chapter [
 # 按章节顺序导出课程正文与资源引用。
 #
 # 默认按章返回相对路径、正文与资源引用；指定 --output 时写入本地目录，默认不覆盖已有文件。
-@example '以 Markdown 导出首门课程的首节' 'cx courses | first | cx course export --format markdown | first'
-@example '脱敏导出整门课程的纯文本' 'cx courses | first | cx course export --format text --redact'
+@example '以 Markdown 导出首门课程的首节' { cx courses | first | cx course export --format markdown | first }
+@example '脱敏导出整门课程的纯文本' { cx courses | first | cx course export --format text --redact }
 export def "course export" [
     --format: string@[markdown html text structured] = 'markdown' # 内容格式
     --output(-o): path # 可选输出目录，仅显式指定时写盘

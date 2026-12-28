@@ -87,7 +87,7 @@ def walk [s, c, folder, enc, path, seen, recursive, opts] {
 }
 
 # 列出课程资料。
-@example '递归列出课程资料' 'cx courses | first | cx course materials --recursive --all'
+@example '递归列出课程资料' { cx courses | first | cx course materials --recursive --all }
 export def "course materials" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --recursive # 递归遍历子目录
@@ -222,7 +222,7 @@ def chapter-cards [s, ch, index, selected, raw, full] {
 # 读取章节卡片。
 #
 # 每张卡片包含 card_index、attachments、links、images 和 raw，保留可用的章节字段、card_id、card_count、text 和 rich_html。
-@example '读取第一节的全部卡片' 'cx courses | first | cx course chapters | first | cx chapter cards'
+@example '读取第一节的全部卡片' { cx courses | first | cx course chapters | first | cx chapter cards }
 export def "chapter cards" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --index: int # 卡片索引，从 0 开始
@@ -311,7 +311,8 @@ export def extract [card] {
 # 列出卡片附件。
 #
 # 可选字段包括 name、object_id、work_id、job_id、completed、completed_source、completed_at 和章节上下文。
-@example '提取第一张卡片的附件' 'cx courses | first | cx course chapters | first | cx chapter attachments --index 0'
+@example '列出第一节中标为任务点的附件' { cx courses | first | cx course chapters --quick | first | cx chapter attachments | where is_job == true }
+@example '提取第一张卡片的附件' { cx courses | first | cx course chapters | first | cx chapter attachments --index 0 }
 export def "chapter attachments" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --index: int # 卡片索引，从 0 开始
@@ -339,7 +340,9 @@ export def "chapter attachments" [
 }
 
 # 列出课程任务点。
-@example '筛选未完成的任务点' 'cx courses | first | cx course tasks | where completed? == false'
+@example '按类型统计首门课程的任务点数量' { cx courses | first | cx course tasks | group-by kind --to-table | update items { length } }
+@example '从卡片中列出视频任务点' { cx courses | first | cx course tasks --from-cards | where kind == video }
+@example '筛选未完成的任务点' { cx courses | first | cx course tasks | where completed? == false }
 export def "course tasks" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --from-cards # 逐张读取卡片并返回任务附件

@@ -7,7 +7,7 @@ use courseware.nu
 use resources.nu
 
 # 发送 GET 请求。
-@example '查看课程入口的响应状态' 'cx api get "https://mooc2-ans.chaoxing.com/visit/interaction" --full | get status'
+@example '查看课程入口的响应状态' { cx api get "https://mooc2-ans.chaoxing.com/visit/interaction" --full | get status }
 export def "api get" [
     url: string # 请求地址
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -32,7 +32,7 @@ export def "api get" [
 }
 
 # 发送 POST 请求。
-@example '以表单格式查询课程列表' 'cx api post "https://mooc2-ans.chaoxing.com/mooc2-ans/visit/courselistdata" {courseType: 1 courseFolderId: "0" courseFolderSize: 0} --redact'
+@example '以表单格式查询课程列表' { cx api post "https://mooc2-ans.chaoxing.com/mooc2-ans/visit/courselistdata" {courseType: 1 courseFolderId: "0" courseFolderSize: 0} --redact }
 export def "api post" [
     url: string # 请求地址
     data: record # 请求数据，默认按表单发送
@@ -58,7 +58,7 @@ export def "api post" [
 }
 
 # 更新会话中的 Cookie。
-@example '更新当前会话' 'cx session refresh | cx load'
+@example '更新当前会话' { cx session refresh | cx load }
 export def "session refresh" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --url: string # 自定义接口或页面地址
@@ -83,7 +83,7 @@ export def "session refresh" [
 }
 
 # 获取课程列表原文。
-@example '获取并解析课程列表' 'cx api courses | cx parse courses'
+@example '获取并解析课程列表' { cx api courses | cx parse courses }
 export def "api courses" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --folder: string = '0' # 课程文件夹标识
@@ -104,7 +104,7 @@ export def "api courses" [
 }
 
 # 获取课程主页原文。
-@example '获取并解析课程主页' 'cx courses | first | cx api course | cx parse course'
+@example '获取并解析课程主页' { cx courses | first | cx api course | cx parse course }
 export def "api course" [
     value?: oneof<record, string> # 课程主页对应的记录，默认读取管道
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -124,7 +124,7 @@ export def "api course" [
 }
 
 # 获取章节目录原文。
-@example '获取并解析章节目录' 'cx courses | first | cx api chapters | cx parse chapters'
+@example '获取并解析章节目录' { cx courses | first | cx api chapters | cx parse chapters }
 export def "api chapters" [
     value?: oneof<record, string> # 章节目录对应的记录，默认读取管道
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -144,7 +144,7 @@ export def "api chapters" [
 }
 
 # 获取章节卡片原文。
-@example '获取并解析章节卡片' 'cx courses | first | cx course chapters | first | cx api cards | cx parse cards'
+@example '获取并解析章节卡片' { cx courses | first | cx course chapters | first | cx api cards | cx parse cards }
 export def "api cards" [
     value?: oneof<record, table> # 章节卡片对应的记录，默认读取管道
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -173,7 +173,7 @@ export def "api cards" [
 }
 
 # 获取课程资料原文。
-@example '获取并解析课程资料' 'cx courses | first | cx api materials | cx parse materials'
+@example '获取并解析课程资料' { cx courses | first | cx api materials | cx parse materials }
 export def "api materials" [
     value?: oneof<record, string> # 课程资料对应的记录，默认读取管道
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -201,7 +201,7 @@ export def "api materials" [
 }
 
 # 获取资源元数据原文。
-@example '获取并解析资源元数据' 'cx api object "example" | cx parse object'
+@example '获取并解析资源元数据' { cx api object "example" | cx parse object }
 export def "api object" [
     value?: oneof<record, string> # 资源元数据对应的记录，默认读取管道
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -233,7 +233,7 @@ def body [] {
 # 解析课程列表。
 #
 # 除 url 外，页面可能提供 name、teacher、semester、status、cover、start_date、end_date 及课程链接参数。
-@example '解析本地保存的课程列表' 'open --raw courses.html | cx parse courses'
+@example '解析本地保存的课程列表' { open --raw courses.html | cx parse courses }
 export def "parse courses" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -251,7 +251,7 @@ export def "parse courses" [
 # 解析章节卡片。
 #
 # 解析 attachments、links、images。正文非空时保留 text 或 rich_html，多卡片还返回 card_index。
-@example '解析本地保存的章节卡片' 'open --raw cards.html | cx parse cards'
+@example '解析本地保存的章节卡片' { open --raw cards.html | cx parse cards }
 export def "parse cards" [
     --base: string # 解析相对链接使用的基准地址
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -277,7 +277,7 @@ export def "parse cards" [
 # 解析卡片附件。
 #
 # 可选字段包括 name、object_id、work_id、job_id、completed、completed_source、completed_at 和章节上下文。
-@example '解析本地保存的卡片附件' 'open --raw attachments.html | cx parse attachments'
+@example '解析本地保存的卡片附件' { open --raw attachments.html | cx parse attachments }
 export def "parse attachments" [
     --chapter: record # 所属章节记录，用于关联任务点
     --index: int = 0 # 卡片索引，从 0 开始
@@ -308,7 +308,7 @@ export def "parse attachments" [
 # 解析资源元数据。
 #
 # 返回 downloadable 和 raw。可选字段包括 object_id、name、size、duration、download_url、pdf、http 和 status。
-@example '解析本地保存的资源元数据' 'open --raw object.json | cx parse object'
+@example '解析本地保存的资源元数据' { open --raw object.json | cx parse object }
 export def "parse object" [
     --id: string # 资源对象标识
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -326,7 +326,7 @@ export def "parse object" [
 # 解析课程主页。
 #
 # 返回 teachers 和 links。按页面内容补充 name、class_name、school、semester、status、description、cover 及导航参数。
-@example '解析本地保存的课程主页' 'open --raw course.html | cx parse course'
+@example '解析本地保存的课程主页' { open --raw course.html | cx parse course }
 export def "parse course" [
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
@@ -341,7 +341,7 @@ export def "parse course" [
 }
 
 # 解析章节目录。
-@example '解析本地保存的章节目录' 'open --raw chapters.html | cx parse chapters'
+@example '解析本地保存的章节目录' { open --raw chapters.html | cx parse chapters }
 export def "parse chapters" [
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
@@ -356,7 +356,7 @@ export def "parse chapters" [
 }
 
 # 解析课程资料。
-@example '解析本地保存的课程资料' 'open --raw materials.html | cx parse materials'
+@example '解析本地保存的课程资料' { open --raw materials.html | cx parse materials }
 export def "parse materials" [
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
@@ -371,7 +371,7 @@ export def "parse materials" [
 }
 
 # 解析课程文件夹。
-@example '解析本地保存的课程文件夹' 'open --raw folders.html | cx parse folders'
+@example '解析本地保存的课程文件夹' { open --raw folders.html | cx parse folders }
 export def "parse folders" [
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
@@ -386,7 +386,7 @@ export def "parse folders" [
 }
 
 # 解析通用列表。
-@example '解析本地保存的通用列表' 'open --raw listing.html | cx parse listing'
+@example '解析本地保存的通用列表' { open --raw listing.html | cx parse listing }
 export def "parse listing" [
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
 ]: [
@@ -403,8 +403,8 @@ export def "parse listing" [
 # 解析作业详情。
 #
 # questions 只含题干。question_items 包含每题的可用字段，完整响应还会用于解析相对图片地址。
-@example '解析本地保存的作业详情' 'open --raw homework-detail.html | cx parse homework detail'
-@example '将本地作业详情转成 Markdown' 'open --raw homework-detail.html | cx parse homework detail --format markdown'
+@example '解析本地保存的作业详情' { open --raw homework-detail.html | cx parse homework detail }
+@example '将本地作业详情转成 Markdown' { open --raw homework-detail.html | cx parse homework detail --format markdown }
 export def "parse homework detail" [
     --format: string@[structured markdown] = 'structured' # 结构化详情或 Markdown
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID

@@ -5,7 +5,7 @@ use internal/feeds.nu
 use internal/errors.nu
 
 # 递归列出云盘目录树。
-@example '列出云盘目录树' 'cx drive tree --max-depth 3'
+@example '列出云盘目录树' { cx drive tree --max-depth 3 }
 export def "drive tree" [
     --folder: string # 起始文件夹标识，默认根目录
     --max-depth: int = 10 # 最大递归深度（0 表示仅列当前目录）
@@ -48,7 +48,7 @@ export def "drive tree" [
 }
 
 # 按名称递归搜索云盘文件与目录。
-@example '搜索云盘中的 PDF 文件' 'cx drive search ".pdf" --kind file'
+@example '搜索云盘中的 PDF 文件' { cx drive search ".pdf" --kind file }
 export def "drive search" [
     query: string # 搜索关键词（不区分大小写字面量）
     --folder: string # 起始文件夹标识，默认根目录
@@ -91,7 +91,7 @@ export def "drive search" [
 }
 
 # 递归列出笔记本、合集与笔记。
-@example '递归列出全部笔记本与笔记' 'cx notebook tree'
+@example '递归列出全部笔记本与笔记' { cx notebook tree }
 export def "notebook tree" [
     --notebook: string = 'root' # 起始笔记本标识，默认根目录
     --only-notes # 仅返回笔记条目，不包含目录本身
@@ -108,7 +108,7 @@ export def "notebook tree" [
 }
 
 # 读取云盘已用空间、总容量与使用比例。
-@example '查看云盘空间容量' 'cx drive quota'
+@example '查看云盘空间容量' { cx drive quota }
 export def "drive quota" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --raw # 返回未解析的响应正文

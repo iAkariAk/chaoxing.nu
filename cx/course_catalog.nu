@@ -24,7 +24,7 @@ export def context [url: string] {
 # 解析课程链接。
 #
 # 返回 url，从链接中提取可用的 host、course_id、class_id、cpi、enc 和 chapter_id。
-@example '提取课程与班级标识' 'cx course from-url "https://mooc1.chaoxing.com/mycourse/stu?courseid=1&clazzid=2"'
+@example '提取课程与班级标识' { cx course from-url "https://mooc1.chaoxing.com/mycourse/stu?courseid=1&clazzid=2" }
 export def "course from-url" [
     url?: string # 课程链接，默认读取管道
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -67,7 +67,7 @@ export def parse-courses [html, base] {
 }
 
 # 列出课程文件夹。
-@example '统计课程文件夹数量' 'cx course folders | length'
+@example '统计课程文件夹数量' { cx course folders | length }
 export def "course folders" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --debug # 显示请求诊断信息
@@ -82,7 +82,7 @@ export def "course folders" [
 }
 
 # 查看课程主页信息。
-@example '查看第一门课的主页信息' 'cx courses | first | cx course --redact'
+@example '查看第一门课的主页信息' { cx courses | first | cx course --redact }
 export def course [
     url?: string # 课程主页地址，默认读取管道
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -152,7 +152,7 @@ def class-index [s] {
 }
 
 # 列出课程。
-@example '查看课程名称与脱敏教师信息' 'cx courses --redact | select name teacher'
+@example '查看课程名称与脱敏教师信息' { cx courses --redact | select name teacher }
 export def courses [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --folder: string = '0' # 课程文件夹标识
@@ -253,7 +253,7 @@ export def module-page [s, c, mode] {
 }
 
 # 列出课程章节。
-@example '按教学单元查看章节' 'cx courses | first | cx course chapters --tree'
+@example '按教学单元查看章节' { cx courses | first | cx course chapters --tree }
 export def "course chapters" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --tree # 按教学单元组织章节
@@ -308,7 +308,7 @@ export def "course chapters" [
 # 汇总章节学习进度。
 #
 # chapters、locked、reported 为章节计数，items 为章节表。有任务统计时还返回 unfinished 未完成任务数。
-@example '查看课程的未完成任务数' 'cx courses | first | cx course progress | get -o unfinished'
+@example '查看课程的未完成任务数' { cx courses | first | cx course progress | get -o unfinished }
 export def "course progress" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --collect # 收集批量结果为完整表，不改变单条输入返回类型
@@ -328,7 +328,7 @@ export def "course progress" [
 }
 
 # 检查登录状态。
-@example '检查会话是否有效' 'cx session check'
+@example '检查会话是否有效' { cx session check }
 export def "session check" [
     --session: record # 本次使用的会话，默认使用已加载的会话
 ]: nothing -> record<logged_in: bool, course_count: int> {
@@ -341,7 +341,7 @@ export def "session check" [
 # 查看当前登录身份。
 #
 # 返回登录状态、课程数、UID、PUID、姓名和学校。未获取到的身份字段可为 null。
-@example '查看脱敏后的身份信息' 'cx whoami --redact'
+@example '查看脱敏后的身份信息' { cx whoami --redact }
 export def whoami [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --timeout: duration # 请求超时时间

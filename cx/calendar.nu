@@ -222,8 +222,8 @@ def schedule-event [
 # 将课表、待办、作业、考试或活动转换为 iCalendar 文本。
 #
 # 课表按本地浮动时间输出，其余带时间戳的条目按 UTC 输出；作业只导出截止时刻。
-@example '将本周课表保存到日历文件' 'cx schedule | cx calendar export --redact | save --raw lessons.ics'
-@example '将有截止时间的待办导出为日历' 'cx todo | where deadline? != null | cx calendar export'
+@example '将本周课表保存到日历文件' { cx schedule | cx calendar export --redact | save --raw lessons.ics }
+@example '将有截止时间的待办导出为日历' { cx todo | where deadline? != null | cx calendar export }
 export def "calendar export" [
     --week-start: datetime # 输入课表所属周的周一，覆盖自动教学周推算
     --skip-completed # 跳过已明确完成或已提交的记录

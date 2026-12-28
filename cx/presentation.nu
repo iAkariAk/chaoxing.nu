@@ -453,7 +453,7 @@ def render-stream [format, redact] {
 }
 
 # 按原顺序提取图片并保留来源信息。
-@example '从已有详情提取图片' '$item | cx extract images'
+@example '从已有详情提取图片' { open --raw review.html | cx parse homework detail | cx extract images }
 export def "extract images" [
     --redact # 等长遮盖个人信息
 ]: [record -> table, table -> table] {
@@ -461,7 +461,7 @@ export def "extract images" [
 }
 
 # 按原顺序提取链接并保留来源信息。
-@example '从已有详情提取链接' '$item | cx extract links'
+@example '从已有详情提取链接' { open --raw review.html | cx parse homework detail | cx extract links }
 export def "extract links" [
     --redact # 等长遮盖个人信息
 ]: [record -> table, table -> table] {
@@ -469,7 +469,7 @@ export def "extract links" [
 }
 
 # 按原顺序提取附件并保留来源信息。
-@example '从已有详情提取附件' '$item | cx extract attachments'
+@example '从已有详情提取附件' { open --raw review.html | cx parse homework detail | cx extract attachments }
 export def "extract attachments" [
     --redact # 等长遮盖个人信息
 ]: [record -> table, table -> table] {
@@ -477,7 +477,7 @@ export def "extract attachments" [
 }
 
 # 按原顺序提取题目并保留来源信息。
-@example '从已有详情提取题目' '$item | cx extract questions'
+@example '从已有详情提取题目' { open --raw review.html | cx parse homework detail | cx extract questions }
 export def "extract questions" [
     --redact # 等长遮盖个人信息
 ]: [record -> table, table -> table] {
@@ -485,7 +485,7 @@ export def "extract questions" [
 }
 
 # 从已批阅题目中筛选错题，仅依据可见得分或显式判错标记，与平台独立错题本区分。
-@example '筛选已批阅作业中的错题' '$item | cx extract wrong'
+@example '筛选已批阅作业中的错题' { open --raw review.html | cx parse homework detail | cx extract wrong }
 export def "extract wrong" [
     --redact # 等长遮盖个人信息
 ]: [record -> table, table -> table] {
@@ -503,7 +503,7 @@ export def "extract wrong" [
 }
 
 # 将章节正文、作业或图文详情转换为Markdown。
-@example '渲染单条内容为 Markdown' '$item | cx render markdown'
+@example '渲染单条内容为 Markdown' { open --raw review.html | cx parse homework detail | cx render markdown }
 export def "render markdown" [
     --redact # 渲染前等长遮盖个人信息
 ]: [record -> string, table -> list<string>] {
@@ -511,7 +511,7 @@ export def "render markdown" [
 }
 
 # 将章节正文、作业或图文详情转换为HTML。
-@example '渲染单条内容为 HTML' '$item | cx render html'
+@example '渲染单条内容为 HTML' { open --raw review.html | cx parse homework detail | cx render html }
 export def "render html" [
     --redact # 渲染前等长遮盖个人信息
 ]: [record -> string, table -> list<string>] {
@@ -519,7 +519,7 @@ export def "render html" [
 }
 
 # 将章节正文、作业或图文详情转换为纯文本。
-@example '渲染单条内容为纯文本' '$item | cx render text'
+@example '渲染单条内容为纯文本' { open --raw review.html | cx parse homework detail | cx render text }
 export def "render text" [
     --redact # 渲染前等长遮盖个人信息
 ]: [record -> string, table -> list<string>] {

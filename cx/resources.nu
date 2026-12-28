@@ -7,7 +7,7 @@ use course_catalog.nu
 use courseware.nu
 
 # 查询资源元数据。
-@example '查看一个资源的大小' 'cx resource metadata "example" | get -o size'
+@example '查看一个资源的大小' { cx resource metadata "example" | get -o size }
 export def "resource metadata" [
     id?: string # 资源对象标识
     --session: record # 本次使用的会话，默认使用已加载的会话
@@ -97,7 +97,7 @@ def enrich [s, row] {
 }
 
 # 汇总课程资源。
-@example '只整理课程资料' 'cx courses | first | cx course resources --source material'
+@example '只整理课程资料' { cx courses | first | cx course resources --source material }
 export def "course resources" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --source: string@[all material chapter] = 'all' # 资源范围，可选 all、material 或 chapter
@@ -166,7 +166,7 @@ def locations [s, row] {
 }
 
 # 获取资源下载地址。
-@example '获取首个资料文件的下载地址' 'cx courses | first | cx course materials | where kind != folder | first | cx download url'
+@example '获取首个资料文件的下载地址' { cx courses | first | cx course materials | where kind != folder | first | cx download url }
 export def "download url" [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --collect # 收集批量结果为完整列表，不改变单条输入返回类型
@@ -314,7 +314,7 @@ def save-one [s, row, output, flat, conflict, resume, retries, progress] {
 }
 
 # 下载课程资源。
-@example '下载资料并跳过重名文件' 'cx courses | first | cx course resources --source material | cx download -o ./资料 --conflict skip'
+@example '下载资料并跳过重名文件' { cx courses | first | cx course resources --source material | cx download -o ./资料 --conflict skip }
 export def download [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --output(-o): path = '.' # 文件保存目录

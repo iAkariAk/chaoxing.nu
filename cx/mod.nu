@@ -20,7 +20,7 @@ export use pages.nu *
 export use media.nu *
 
 # 获取当前会话。
-@example '检查是否已加载会话' 'cx session | is-not-empty'
+@example '检查是否已加载会话' { cx session | is-not-empty }
 export def session [
     --session: record # 本次使用的会话，默认使用已加载的会话
     --redact # 用等长星号遮盖姓名、学校、UID 和 PUID
@@ -31,7 +31,7 @@ export def session [
 }
 
 # 导出资源清单。
-@example '导出脱敏的资料清单' 'cx courses | first | cx course materials | cx resource manifest materials.json --redact'
+@example '导出脱敏的资料清单' { cx courses | first | cx course materials | cx resource manifest materials.json --redact }
 export def "resource manifest" [
     file: path # 输出文件路径，支持 JSON、NUON 和 CSV
     --force(-f) # 覆盖已有文件
@@ -69,7 +69,7 @@ export def "resource manifest" [
 }
 
 # 加载当前会话。
-@example '从本地文件加载会话' 'open session.json | cx load'
+@example '从本地文件加载会话' { open session.json | cx load }
 export def --env load [
     value?: record # 会话记录，默认读取管道
 ]: [
